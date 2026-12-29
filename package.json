@@ -1,0 +1,31 @@
+{
+  "name": "the-firmament",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/flight.test.mjs",
+    "pack": "npm run build && node tools/pack.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "0.188.0",
+    "@vitejs/plugin-react": "latest",
+    "@webgpu/types": "^0.1.74",
+    "tailwindcss": "^4.1.0",
+    "typescript": "~5.9.3",
+    "vite": "latest"
+  }
+}

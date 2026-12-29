@@ -1,0 +1,455 @@
+import * as T from 'three'
+import { Stage,graphics } from '../render/stage'
+import { Instrument } from '../render/instrument'
+import { buildVolume } from '../render/volume'
+import { Journey, type Controls, savedKey, prefsKey, safeStorage, persist,stationary,loadHistory } from './journey'
+import { Soundstage } from './sound'
+import { places,clamp,sat,city,V,defaults, type Tier, type Settings, when,altitude,gate,scopeView } from './world'
+
+export type Panel = 'settings'|'keys'|'map'|'pause'|'confirm'|'trips'|null
+const isNav=(e:Event)=>e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement
+const raf=()=>new Promise<void>(ok=>requestAnimationFrame(()=>ok()))
+function resolveSettings(raw:Partial<Settings>,weak:boolean):Settings {
+  const s={...defaults,tier:weak?'light' as Tier:'film' as Tier}
+  if(!raw)return s
+  if(['film','high','light'].includes(String(raw.tier)))s.tier=raw.tier!
+  for(const key of ['calm','hints','contrast','invert','hud'] as const)if(typeof raw[key]==='boolean')s[key]=raw[key]!
+  for(const key of ['speed','volume','music','sensitivity','resolution'] as const)if(Number.isFinite(raw[key]))s[key]=clamp(raw[key]!,key==='music'||key==='volume'?0:.25,key==='speed'?5:key==='sensitivity'?2.5:key==='resolution'?1.35:1)
+  return s
+}
+export class Engine {
+  canvas:HTMLCanvasElement
+  ctx:ReturnType<typeof graphics>|null=null
+  game:Journey|null=null
+  scene:Stage|null=null
+  instrument:Instrument|null=null
+  sound=new Soundstage()
+  cfg:Settings
+  panel:Panel=null
+  running=false
+  booting=false
+  error=''
+  progress=0
+  saved=safeStorage(savedKey)
+  callback=()=>{}
+  refreshUI=0
+  frameID=0
+  last=0
+  toastText=''
+  hint=''
+  capture=false
+  hidden=false
+  muted=false
+  activeTier:Tier='film'
+  fps=0
+  delta=0
+  aim=new T.Vector3()
+  private altTime=0
+  private toastID=0
+  private held=new Set<string>()
+  private analog={...stationary}
+  private prevButtons:boolean[]=[]
+  private drag:{x:number,y:number,t:number,id:number,turn:boolean,dist:number}|null=null
+  private resetTime=0
+  private startedAt=0
+  private blocked=false
+  private touches=new Map<number,[number,number]>()
+  private pinchLength=0
+  private padReset=0
+  private idle=0
+  private flashFrame=false
+  private flicker=false
+  private backPanel:Panel=null
+  private restoreAfterPanel=false
+  private epoch=0
+  private active=true
+  private steps=0
+  private lastFpsTime=0
+  private dropTimer=0
+  constructor(node:HTMLCanvasElement){
+    this.canvas=node
+    try{
+     this.ctx=graphics(node)
+    }catch{this.error='浏览器没有提供 WebGL 2。请在浏览器设置里开启硬件加速，再重新打开。'}
+    this.cfg=resolveSettings(safeStorage(prefsKey),this.ctx?.weak||false)
+    this.activeTier=this.cfg.tier
+    this.muted=this.cfg.volume===0
+    if(this.saved?.version!==2||!Number.isFinite(this.saved?.chapter)||!places[this.saved.chapter])this.saved=null
+    window.addEventListener('keydown',this.down)
+    window.addEventListener('keyup',this.up)
+    window.addEventListener('blur',this.blur)
+    window.addEventListener('pagehide',this.save)
+    window.addEventListener('resize',this.resized)
+    document.addEventListener('visibilitychange',this.visibility)
+    node.addEventListener('pointerdown',this.press)
+    node.addEventListener('pointermove',this.dragging)
+    node.addEventListener('pointerup',this.release)
+    node.addEventListener('pointercancel',this.drop)
+    node.addEventListener('wheel',this.wheel,{passive:false})
+    node.addEventListener('webglcontextlost',this.lost)
+    node.addEventListener('webglcontextrestored',this.contextBack)
+    node.oncontextmenu=e=>e.preventDefault()
+    this.frameID=requestAnimationFrame(this.loop)
+  }
+  get loaded(){return !!this.scene&&!this.booting}
+  get helpOn(){return this.cfg.hints&&this.idle<4.5}
+  get topAction(){const j=this.game;return !j?'':j.cityView?'离开星仪':j.nearSphere?'观察星仪':j.atCover?(j.covered?'打开遮片':'合上遮片'):j.nearCity&&!j.choice&&!j.waiting?'靠近转桥':j.atSea?(j.replaySkip?'跳到出桥':'重放星轨'):Math.abs(j.height-12000)<7&&!j.open?'推开天幕':''}
+  readout(){
+    const j=this.game
+    if(!j)return ''
+    const t=j.story
+    if(j.cityView)return '镜中那颗星，走过你来时的路。'
+    if(j.message)return j.message
+    if(j.waiting)return ''
+    if(j.arrived&&j.readingNow&&j.reading>=4&&j.reading<4+j.replayWait)return '那颗星，正等着你松手。'
+    if(!this.cfg.hints||!j.guided||j.navigating)return ''
+    if(t<8.6)return '今夜，第六星过桥。'
+    if(t>9&&t<17)return '刚才那颗星，好像拐了一个弯。'
+    if(t>75&&t<85)return '往上飞。云顶还留着一点黄昏。'
+    if(t>120&&t<129)return '水往下落，只有几滴在逆风而上。'
+    if(t>176&&t<184)return '你还记得，海边那道缺口吗？'
+    if(t>213&&t<221)return '头顶那一朵云，已经很久没有动过了。'
+    if(t>231&&t<237)return '星星在天上，投下了影子。'
+    if(t>318&&t<326)return '再远一点。地平线有两层。'
+    if(t>398&&t<405)return '屋顶朝下，灯火朝上。'
+    if(t>416&&t<424)return '原来那个弯，是一座桥。'
+    if(t>439&&t<443)return '这一次，轮到你来转动它。'
+    if(t>459&&t<466)return j.choice===1?'一扇窗，等到了它的灯。':'钟声会比光慢半拍。'
+    if(t>570&&t<577)return '回去看看，那片海。'
+    return ''
+  }
+  update<K extends keyof Settings>(key:K,value:Settings[K]){
+    this.cfg[key]=value;persist(prefsKey,this.cfg)
+    if(key==='volume')this.muted=(value===0)
+    this.callback()
+  }
+  toast(msg:string,delay=2600){
+    this.toastText=msg;clearTimeout(this.toastID)
+    this.toastID=window.setTimeout(()=>{this.toastText='';this.callback()},delay);this.callback()
+  }
+  async boot(){
+   if(this.scene&&this.activeTier===this.cfg.tier)return true
+   if(!this.ctx||this.booting)return false
+   this.booting=true;this.progress=8;this.error='';this.callback()
+   const old=this.game
+   if(old&&this.running){old.save();this.saved=safeStorage(savedKey)}
+   try{
+    await raf()
+    if(this.scene){
+      this.scene.dispose();this.ctx=graphics(this.canvas);this.scene=null
+    }
+    this.progress=24;this.callback()
+    const vol=await buildVolume(this.cfg.tier==='light')
+    this.progress=48;this.callback()
+    await raf()
+    if(!this.active)return false
+    this.scene=new Stage(this.ctx,vol,this.cfg)
+    this.activeTier=this.cfg.tier
+    this.instrument=new Instrument()
+    this.scene.fx.add(this.instrument.group)
+    this.game=new Journey(this.scene,this.cfg)
+    this.game.sfx=this.sound.cue
+    if(this.saved&&this.running)this.game.restore(this.saved)
+    this.progress=79;this.callback()
+    await raf()
+    this.render()
+    this.progress=100;this.callback()
+    await raf()
+    return true
+   }catch(e){
+    console.error(e)
+    this.error='场景初始化未完成。可切换到轻量画质后重新进入。'
+    if(this.scene){this.scene.dispose();this.scene=null}
+    this.ctx=graphics(this.canvas)
+    return false
+   }finally{this.booting=false;this.callback()}
+  }
+  async start(action:'new'|'resume'|number='new'){
+   if(this.booting)return
+   this.sound.unlock()
+   const ready=await this.boot()
+   if(!ready||!this.game)return
+   const j=this.game
+   if(action==='resume'&&this.saved){if(!j.restore(this.saved))j.begin()}
+   else {
+    if(this.saved)j.history=loadHistory(this.saved.history)
+    if(typeof action==='number')j.jump(action)
+    else j.begin()
+   }
+   this.sound.pause(false)
+   this.held.clear();this.running=true;this.hidden=false;this.panel=null;this.resetTimer()
+   this.startedAt=performance.now();this.idle=0
+   if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
+   this.render();this.callback();this.save()
+  }
+  async chapter(i:number){
+    if(this.booting||this.capture)return
+    this.sound.cue('flip')
+    if(!this.game||!this.running||this.activeTier!==this.cfg.tier){await this.start(i);return}
+    if(this.game.lens)this.photo()
+    this.linkUI(true)
+    this.game.jump(i)
+    this.sound.pause(false)
+    this.hidden=false;this.panel=null;this.render();this.resetTimer();this.save()
+    this.callback()
+  }
+  private linkUI(yes:boolean){this.idle=0;this.flashFrame=yes;this.held.clear();this.drop()}
+  resetTimer(){this.last=performance.now();this.lastFpsTime=this.last;this.steps=0;this.idle=0}
+  open(panel:Panel){
+    if(this.booting||this.capture)return
+    this.sound.cue('flip')
+    if(panel!==null){
+     this.backPanel=this.panel==='pause'?'pause':null
+     this.drop();this.held.clear();this.resetTime=0;this.padReset=0;this.analog={...stationary}
+     this.save()
+    }else this.resetTimer()
+    this.panel=panel
+    this.sound.mute(!this.running||!!panel||this.muted)
+    this.sound.pause(!this.running||!!panel)
+    this.callback()
+  }
+  async close(){
+    if(this.booting)return
+    if(this.panel==='settings'&&this.running&&this.activeTier!==this.cfg.tier){
+      await this.boot();if(this.error)return
+    }
+    const prev=this.backPanel;this.backPanel=null
+    this.open(prev)
+  }
+  back(){
+   if(this.game?.lens)this.photo()
+   this.save();this.running=false;this.panel=null;this.sound.mute(true);this.sound.pause(true);this.hidden=false;this.callback()
+  }
+  save=()=>{
+    if(!this.game||!this.running||this.booting)return
+    this.game.save();this.saved=safeStorage(savedKey)
+  }
+  toggleSound(){
+    this.sound.unlock()
+    this.muted=!this.muted
+    if(!this.muted&&this.cfg.volume===0)this.update('volume',.58)
+    this.sound.mute(!this.running||!!this.panel||this.muted)
+    this.sound.pause(!this.running||!!this.panel)
+    this.callback()
+  }
+  photo(){
+   const j=this.game
+   if(!j||!this.running)return
+   this.panel=null
+   this.held.clear();this.drop()
+   this.sound.pause(false)
+   j.photograph(!j.lens)
+   this.hidden=false;this.resetTimer();this.callback()
+  }
+  async captureImage(uhd=false){
+    const g=this.game,s=this.scene
+    if(!s||!g||this.capture)return
+    try{
+     this.capture=true;this.callback();await raf()
+     const ratio=window.innerWidth/window.innerHeight,long=uhd?3840:Math.max(1600,Math.max(s.width,s.height))
+     const size:[number,number]=ratio>=1?[long,Math.round(long/ratio)]:[Math.round(long*ratio),long]
+     this.render(size)
+     const blob=await new Promise<Blob|null>(ok=>this.canvas.toBlob(ok,'image/png'))
+     if(!blob)throw Error('missing pixels')
+     const url=URL.createObjectURL(blob)
+     const a=document.createElement('a');a.href=url
+     a.download='虚假之天-'+places[g.chapter].name+'-'+new Date().toISOString().replace(/[.:]/g,'-')+'.png'
+     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)
+     this.toast('已导出无界面照片  ·  '+size.join(' × '))
+    }catch{this.toast('导出未完成，请改用普通尺寸。')}
+    finally{this.capture=false;this.render();this.resetTimer();this.callback()}
+  }
+  async fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{this.toast('浏览器未允许全屏，可使用 F11。')}this.callback()}
+  private down=(e:KeyboardEvent)=>{
+    if(this.booting||this.capture||(isNav(e)&&/^(Arrow|Home|End|Page|Tab)/.test(e.code))||e.ctrlKey||e.metaKey||e.altKey)return
+    if(e.target instanceof HTMLButtonElement&&(e.code==='Space'||e.code==='Enter'))return
+    if(e.code==='Escape'){
+      e.preventDefault()
+      if(e.repeat)return
+      if(this.panel){void this.close();return}
+      if(this.running&&this.game?.lens)this.photo()
+      else if(this.running&&this.game?.cityView)this.game.inspect()
+      else if(this.running)this.open('pause')
+      return
+    }
+    if(this.panel||e.repeat)return
+    if(e.code==='KeyG'){void this.fullscreen();return}
+    if(e.code==='KeyV'){this.toggleSound();return}
+    if(!this.running){
+      if(e.code==='Enter'||e.code==='Space'){e.preventDefault();void this.start(this.saved?'resume':'new')}
+      else if(e.code==='KeyM')this.open('map')
+      return
+    }
+    const j=this.game!
+    const code=e.code
+    if(code==='Tab'||code==='Space'||code.startsWith('Arrow')||code==='Enter')e.preventDefault()
+    this.idle=0
+    if(code==='KeyP'){this.photo();return}
+    if(code==='KeyH'){this.hidden=!this.hidden;this.callback();return}
+    if(code==='KeyM'||code==='Tab'){if(j.lens)this.photo();this.open('map');return}
+    if(code==='KeyK'){this.open('keys');return}
+    if(j.lens&&code==='Enter'){void this.captureImage();return}
+    if(!j.lens){
+      if(code==='KeyF'){j.toggleGuide();return}
+      if(code==='KeyE'||code==='Enter'){j.act();return}
+      if(code==='KeyR'){this.resetTime=performance.now();j.resetView();return}
+      if(code==='KeyO'){void this.chapter(4);return}
+      if(j.waiting&&(code==='KeyA'||code==='ArrowLeft'||code==='Digit1')){j.snap(1);return}
+      if(j.waiting&&(code==='KeyD'||code==='ArrowRight'||code==='Digit2')){j.snap(-1);return}
+      if(j.waiting&&code==='Space'){j.lock();return}
+      if(code==='KeyB'&&(j.nearCity||j.cityView)){j.inspect();return}
+    }
+    this.held.add(code)
+  }
+  private up=(e:KeyboardEvent)=>{this.held.delete(e.code);if(e.code==='KeyR')this.resetTime=0}
+  private press=(e:PointerEvent)=>{
+   if(!this.game||this.panel||!this.running||this.capture)return
+   const j=this.game
+   this.idle=0
+   if(e.button>1)return
+   if(e.pointerType==='touch'){
+    this.touches.set(e.pointerId,[e.clientX,e.clientY])
+    this.canvas.setPointerCapture(e.pointerId)
+    if(this.touches.size===2){
+     const [a,b]=Array.from(this.touches.values())
+     this.pinchLength=Math.hypot(a[0]-b[0],a[1]-b[1])
+     if(this.drag)this.drag.dist=100
+     return
+    }
+   }
+   if(this.drag)return
+   this.canvas.setPointerCapture(e.pointerId)
+   const turn=j.waiting&&!j.lens
+   this.drag={x:e.clientX,y:e.clientY,t:performance.now(),id:e.pointerId,turn,dist:0}
+   if(turn)j.startDrag()
+  }
+  private dragging=(e:PointerEvent)=>{
+   if(!this.game||this.panel)return
+   this.wake()
+   if(this.touches.has(e.pointerId)){
+     this.touches.set(e.pointerId,[e.clientX,e.clientY])
+     if(this.touches.size>=2){
+        const [a,b]=Array.from(this.touches.values())
+        const distance=Math.hypot(a[0]-b[0],a[1]-b[1])
+        this.game.zoom((this.pinchLength-distance)*5)
+        this.pinchLength=distance
+        return
+     }
+   }
+   const drag=this.drag
+   if(!drag||e.pointerId!==drag.id)return
+   const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+   drag.dist+=Math.hypot(dx,dy);drag.x=e.clientX;drag.y=e.clientY
+   if(drag.turn)this.game.rotate(-dx*120/Math.min(innerWidth,720))
+   else this.game.pan(dx,dy)
+  }
+  private release=(e:PointerEvent)=>{
+   if(this.touches.size>=2){this.drop();return}
+   this.touches.delete(e.pointerId)
+   if(!this.drag||!this.game||e.pointerId!==this.drag.id)return
+   const drag=this.drag
+   if(drag.turn)this.game.grabEnd(drag.dist>6)
+   else if(drag.dist<5&&performance.now()-drag.t<400){
+     const j=this.game
+     if(j.lens)return this.drop()
+     if(j.atSea){
+       const u=e.clientX/innerWidth,v=e.clientY/innerHeight
+       if(v>.54&&u>.42)j.touchWater((u-.5)*8,-.6-4*(1.-v))
+       else j.act()
+     }else if(this.topAction)j.act()
+   }
+   this.drop()
+  }
+  private drop=()=>{
+   if(this.drag?.turn)this.game?.grabEnd(false)
+   if(this.drag&&this.canvas.hasPointerCapture(this.drag.id))this.canvas.releasePointerCapture(this.drag.id)
+   this.drag=null
+   for(const id of this.touches.keys())if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id)
+   this.touches.clear()
+  }
+  wake(){this.idle=0}
+  steer(ahead:number,strafe:number){this.analog.ahead=ahead;this.analog.strafe=strafe;this.wake()}
+  hold(code:string,down:boolean){if(down)this.held.add(code);else this.held.delete(code)}
+  private wheel=(e:WheelEvent)=>{if(this.game&&this.running&&!this.panel){e.preventDefault();this.game.zoom(e.deltaY)}}
+  private visibility=()=>{if(document.hidden)this.blur();this.resetTimer()}
+  private blur=()=>{this.drop();this.held.clear();this.resetTime=0;if(this.running&&!this.panel&&!this.booting&&!this.capture)this.open('pause')}
+  private resized=()=>{this.flashFrame=true}
+  private lost=(e:Event)=>{e.preventDefault();this.save();this.blocked=true;this.error='显示设备正在恢复，航程已保存。';this.sound.mute(true);this.callback()}
+  private contextBack=()=>{this.blocked=false;this.error='';this.resetTimer();this.flashFrame=true;if(this.running&&this.game)this.open('pause');else this.callback()}
+  private controls():Controls{
+    const a=this.held
+    const g=(k:string)=>Number(a.has(k))
+    const c:Controls={ahead:g('KeyW')-g('KeyS'),strafe:g('KeyD')-g('KeyA'),rise:g('Space')-g('KeyC'),boost:!!(g('ShiftLeft')||g('ShiftRight')),slow:!!(g('KeyQ')||g('KeyZ')),turn:g('ArrowRight')-g('ArrowLeft'),pitch:g('ArrowDown')-g('ArrowUp')}
+    const pad=navigator.getGamepads?.()?.find(p=>p?.connected)
+    if(pad){
+     const dead=(v:number)=>Math.abs(v)>.15?v:0
+     const buttons=pad.buttons.map(b=>b.pressed)
+     const pressed=(i:number)=>buttons[i]&&!this.prevButtons[i]
+     c.ahead-=dead(pad.axes[1]||0);c.strafe+=dead(pad.axes[0]||0)
+     c.turn+=dead(pad.axes[2]||0);c.pitch+=dead(pad.axes[3]||0)
+     c.rise+=Number(!!buttons[5])-Number(!!buttons[4]);c.boost||=!!buttons[7]
+     if(!this.game?.lens){
+       if(this.game?.waiting){
+        if(c.strafe>0)this.game.snap(-1)
+        if(c.strafe<0)this.game.snap(1)
+        c.strafe=c.ahead=c.rise=0
+       }
+       if(pressed(3))this.game?.toggleGuide()
+       if(pressed(0))this.game?.act()
+       if(pressed(11)){this.game?.resetView();this.padReset=performance.now()}
+       if(buttons[11]&&this.padReset>0&&performance.now()-this.padReset>1100){this.game?.emergency();this.padReset=0}
+     }
+     if(pressed(2))this.photo()
+     if(pressed(9))this.open('pause')
+     this.prevButtons=buttons
+    }else this.prevButtons=[]
+    c.ahead+=this.analog.ahead;c.strafe+=this.analog.strafe
+    return c
+  }
+  private loop=(time:number)=>{
+    if(!this.active)return
+    this.frameID=requestAnimationFrame(this.loop)
+    if(this.blocked||!this.running||!this.scene||this.booting||this.capture||!this.game||document.hidden)return
+    if(this.panel){
+      const pad=navigator.getGamepads?.()?.find(p=>p?.connected)
+      if(pad){
+        const buttons=pad.buttons.map(b=>b.pressed)
+        if((buttons[9]&&!this.prevButtons[9])||(buttons[1]&&!this.prevButtons[1]))void this.close()
+        this.prevButtons=buttons
+      }
+      if(this.flashFrame){this.flashFrame=false;this.render()}return}
+    const delta=Math.min(.48,Math.max(0,(time-this.last)/1000))
+    this.last=time;this.delta=delta;this.idle+=delta
+    if(time-this.lastFpsTime>1200){this.fps=Math.round(this.steps*1000/(time-this.lastFpsTime));this.lastFpsTime=time;this.steps=0}
+    this.steps++
+    const g=this.game,c=this.controls()
+    if(this.panel)return
+    if(this.resetTime>0&&time-this.resetTime>1100){g.emergency();this.resetTime=0}
+    const count=clamp(Math.ceil(delta*60),1,29)
+    for(let i=0;i<count;i++)g.tick(delta/count,c)
+    this.sound.update(g,this.muted)
+    try{this.render()}catch(e){console.error(e);this.error='画面异常，已保存当前位置。请尝试轻量画质。';this.open('settings')}
+    if(time-this.refreshUI>65){this.refreshUI=time;this.callback()}
+  }
+  private render(size?:[number,number]){
+    if(!this.scene||!this.game||this.blocked)return
+    const g=this.game,s=this.scene
+    this.instrument?.update(g.clock,g.cam.p,g.trail,g.cityView)
+    s.r.toneMappingExposure=g.exposure
+    s.render(g.view,this.cfg,size)
+    this.aim.copy(g.target).sub(g.cam.p).project(s.camera)
+  }
+  dispose(){
+   this.active=false
+   this.save();cancelAnimationFrame(this.frameID)
+   this.sound.close()
+   this.scene?.dispose()
+   window.removeEventListener('keydown',this.down);window.removeEventListener('keyup',this.up)
+   window.removeEventListener('blur',this.blur);window.removeEventListener('pagehide',this.save)
+   window.removeEventListener('resize',this.resized);document.removeEventListener('visibilitychange',this.visibility)
+   this.canvas.removeEventListener('pointerdown',this.press);this.canvas.removeEventListener('pointerup',this.release)
+   this.canvas.removeEventListener('pointermove',this.dragging);this.canvas.removeEventListener('pointercancel',this.drop)
+   this.canvas.removeEventListener('wheel',this.wheel)
+   this.canvas.removeEventListener('webglcontextlost',this.lost);this.canvas.removeEventListener('webglcontextrestored',this.contextBack)
+  }
+}

@@ -25,11 +25,11 @@ vec3 scatter(vec3 r){
  float e=sat(y+sqrt(sat(h*.000013))*.42);
  float x=sat(dot(r,normalize(vec3(.67,.013,-.8))));
  float gold=pow(x,7.);
- vec3 zen=mix(vec3(.008,.018,.103),vec3(.009,.064,.236),k);
- vec3 blue=mix(vec3(.033,.075,.249),vec3(.037,.206,.52),k);
- vec3 fog=mix(vec3(.38,.473,.63),vec3(.67,.83,1.14),k);
- vec3 base=mix(blue,zen,smoothstep(.12,.79,e));
- base=mix(base,fog,exp(-e*(10.35-k*6.3)));
+ vec3 zen=mix(vec3(.008,.018,.103),vec3(.006,.045,.216),k);
+ vec3 blue=mix(vec3(.033,.075,.249),vec3(.014,.103,.304),k);
+ vec3 fog=mix(vec3(.38,.473,.63),vec3(.53,.76,1.14),k);
+ vec3 base=mix(blue,zen,smoothstep(.12,.79-.17*k,e));
+ base=mix(base,fog,exp(-e*(10.35-k*2.8)));
  vec3 low=mix(vec3(.48,.213,.231), vec3(1.36,.36,.109),gold);
  low+=vec3(1.,.43,.16)*exp(-abs(e-.025)*23.)*gold;
  float band=(.37+.62*gold)*(1.-k)*exp(-e*7.);
@@ -83,6 +83,46 @@ vec3 starfield(vec3 r){
  }
  return vec3(.8,.9,1.1)*c*(.08+.92*max(smoothstep(3420.,7900.,h),night));
 }
+// A map engraved into the glaze. Its scale becomes apparent when the
+// viewer climbs alongside a line of rivets which once read as tiny stars.
+vec3 vaultChart(vec2 p,float dist){
+ vec2 q=p*mat2(.926,-.377,.377,.926);
+ float len=length(q);
+ float a=atan(q.y,q.x);
+ float band=exp(-sq((q.y+sin(q.x*.00065)*540.)*.0018));
+ vec4 base=noiseVol(vec3(q*.000177,.531));
+ vec4 curl=noiseVol(vec3(q*.00068,.372)+base.yzw*.13);
+ float silk=smoothstep(.23,.88,base.r+curl.r*.34-.145);
+ float filament=abs(fb(vec3(q*.0017,.32)+curl.xyz*.44)-.43);
+ vec3 color=mix(vec3(.017,.043,.153),vec3(.092,.047,.159),base.g)*band*silk*(.45+.66*exp(-filament*9.));
+ float w=clamp(.7+dist*px.y*1.3,.55,8.);
+ float ring=abs(len-227.);
+ ring=min(ring,abs(len-976.));ring=min(ring,abs(len-1022.));
+ ring=min(ring,abs(len-2250.));
+ float trim=smoothstep(.04,.6,cos(a*9.-.27))*.6+.14;
+ float gold=exp(-ring/w)*trim;
+ float scale=max(.12,1.-smoothstep(1700.,4200.,len));
+ gold+=exp(-abs(len-995.)/(9.+w))*exp(-abs(sin(144.*a))*2.4/w)*.36;
+ float rr=length(q+vec2(-370.,950.));
+ gold+=exp(-abs(rr-1275.)/w)*.6;
+ gold+=exp(-abs(length(q-vec2(-1376.,307.))-1238.)/w)*.4;
+ color+=vec3(.24,.13,.043)*gold*scale;
+ for(int layer=0;layer<2;layer++){
+   float pitch=layer==0?426.:108.;
+   vec2 v=q/pitch;
+   vec2 cell=floor(v);
+   vec2 uv=fract(v)-.14-.72*h22(cell+37.);
+   float power=hash12(cell+18.5);
+   float r=length(uv)*pitch/max(1.,dist*.00076);
+   float dots=exp(-sq(.72*r))*1.45+.18*exp(-r*.29);
+   float factor=layer==0?1.:.36;
+   vec3 tint=mix(vec3(.276,.55,1.),vec3(1.24,.586,.111),step(.53,power));
+   color+=tint*dots*factor*(.4+.6*power)*(.89+.11*sin(clock*1.32+power*53.));
+ }
+ float rad=len/max(1.,dist*.00174);
+ color+=vec3(2.,.89,.185)*(.43*exp(-rad*.16)+1.23*exp(-sq(rad*.46)));
+ return color;
+}
 // The same paint is applied to the fixed celestial sphere and opening panels.
 vec3 innerSky(vec3 d,float hit){
   vec3 c=scatter(d);
@@ -95,6 +135,9 @@ vec3 innerSky(vec3 d,float hit){
     vec3 enamel=vec3(.006,.013,.052);
     if(hit<680.) enamel=mix(paintedGlaze(p,hit),enamel,smoothstep(150.,680.,hit));
     c=mix(c,enamel,t*zone);
+    float chartGlow=smoothstep(4850.,8360.,h)*(1.-smoothstep(11580.,11980.,h));
+    if(chartGlow>.001&&hit<25000.)
+      c+=vaultChart(p,hit)*chartGlow*(1.-smoothstep(4100.,22000.,hit))*smoothstep(60.,290.,hit);
     // Tangent sunlight catches the seam's lower edge and the round atmosphere below.
     float rimLight=exp(-abs(angle+.404)*43.);
     float burn=pow(.51+.48*dot(d,solar),5.);
@@ -104,82 +147,7 @@ vec3 innerSky(vec3 d,float hit){
   }
   return c+starfield(d)*(1.-t*.88)+meteorLight(d);
 }
-float terrain(vec3 p){
- vec4 offset=noiseVol(p*1.12);
- vec3 warped=p*.509+(offset.xyz-.5)*.063;
- float land=fb(warped);
- land+=.37*(fb(warped*3.44)-.53)+.067*(fb(p*13.)-.5);
- return land;
-}
-float storm(vec3 p){
- vec3 c1=normalize(vec3(.29,1.,-.31));
- vec3 c2=normalize(vec3(-.65,.72,.17));
- float a=length(p-c1),b=length(p-c2);
- vec3 c=a<b?c1:c2;float r=min(a,b);
- float rot=3.55*exp(-r*7.4);
- float cc=cos(rot),ss=sin(rot);
- vec3 q=p*cc+cross(c,p)*ss+c*dot(c,p)*(1.-cc);
- vec4 blend=noiseVol(q*2.+vec3(4.,.5,1.));
- q+=(blend.rgb-.5)*vec3(.099,.058,.078);
- vec4 mesh=noiseVol(q*2.58+vec3(.22,.3,clock*.00024));
- float w=mesh.x*.85+mesh.y*.15+.146*fb(q*13.)+.075*fb(q*35.);
- float swirl=sin(atan(dot(q,cross(c,vec3(1.,0.,0.))),dot(q-c,vec3(1.,0.,0.)))*3.6+r*31.)*.092;
- w+=exp(-r*4.9)*(.137+swirl)-.23*exp(-3600.*r*r);
- return smoothstep(.585,.86,w);
-}
-vec3 planet(vec3 ray,vec3 at,float dst){
- vec3 n=normalize(at);
- vec3 sun=normalize(vec3(-.77,.49,-.51));
- float facing=sat(dot(n,-ray));
- float diffuse=dot(n,sun);
- float light=smoothstep(-.12,.77,diffuse);
- float hgt=terrain(n);
- float island=1.-smoothstep(0.,.13,length(n-vec3(0.,.995,-.065)));
- hgt-=.22*island;
- vec3 water=mix(vec3(.004,.019,.08),vec3(.01,.068,.197),smoothstep(.22,.54,hgt));
- water=mix(water,vec3(.031,.41,.41),smoothstep(.49,.56,hgt));
- vec3 land=mix(vec3(.054,.25,.123),vec3(.27,.28,.154),smoothstep(.606,.746,hgt));
- land=mix(land,vec3(.9,.79,.49),1.-smoothstep(.553,.574,hgt));
- land=mix(land,vec3(.83,.92,1.21),smoothstep(.748,.82,hgt));
- float continents=smoothstep(.55,.559,hgt);
- vec3 base=mix(water,land,continents);
- vec3 bounce=reflect(ray,n);
- float glint=pow(sat(dot(bounce,sun)),33.);
- base+=vec3(.7,.65,.53)*glint*(1.-continents);
- float skyCloud=smoothstep(5600.,16900.,h);
- if(skyCloud>0.){
-   vec2 hit=intersect(ro,ray,radius+2300.);
-   vec3 nv=normalize(ro+ray*hit.x);
-   float clouds=storm(nv)*skyCloud;
-   float edge=clouds-storm(normalize(nv+sun*.0033))*skyCloud;
-   float shade=storm(normalize(n+sun*.015));
-   base*=1.-.43*shade*skyCloud;
-   vec3 ca=mix(vec3(.61,.674,.81),vec3(1.19,1.225,1.29),.54+edge*2.);
-   base=mix(base,max(vec3(.08),ca),clouds);
- }
- vec3 day=base*mix(vec3(.038,.049,.105),vec3(1.29,1.13,1.14),pow(light,.68));
- day+=vec3(.012,.035,.098)*(.36+light*.64);
- vec3 sunset=vec3(1.53,.61,.18)*exp(-sq((diffuse-.15)*7.4))*.28;
- day+=sunset*mix(.25,1.,1.-facing);
- float rimStrength=pow(1.-facing,2.3);
- day=mix(day,vec3(.089,.385,.985)*(.25+light*.88)+sunset,rimStrength*.91);
- day+=vec3(.29,.72,1.33)*pow(1.-facing,8.)*(.24+light);
- float fog=smoothstep(1350.,31000.,dst)*(1.-smoothstep(600.,13200.,h));
- vec3 surface=mix(vec3(.006,.045,.106),vec3(.019,.159,.198),hgt);
- if(h<4200.&&dst<48000.){
-   vec3 nw=vec3(at.x*.00036,at.z*.00064,clock*.007);
-   vec4 a=noiseVol(nw); vec4 b=noiseVol(nw*8.5+a.xyz*.23);
-   surface*=.54+.64*a.r+.36*b.b;
-   vec3 reflected=reflect(ray,normalize(n+.063*(a.yzx-.5)+.054*(b.xyz-.5)));
-   float spec=pow(sat(dot(reflected,normalize(vec3(.67,.012,-.78)))),17.);
-   surface+=vec3(2.1,.76,.19)*spec*(.048+.79*smoothstep(.62,.85,b.g));
-   surface=mix(surface,scatter(reflected)*.54,.78*pow(1.-facing,4.));
- }
- surface=mix(surface,land,continents);
- surface=mix(surface,day,smoothstep(450.,10800.,h));
- if(h<12100.)surface*=vec3(1.)-night*vec3(.96,.909,.842);
- return mix(surface,scatter(ray)*.84,fog*.77);
-}
+// PLANET_SURFACE
 vec3 outside(vec3 d,vec2 earth,vec2 lid){
  vec3 col=space(d);
  float b=dot(ro,d);
@@ -189,10 +157,14 @@ vec3 outside(vec3 d,vec2 earth,vec2 lid){
  } else if(b<0.){
   float alt=max(impact-radius,0.);
   vec3 n=normalize(ro-d*b);
-  float bright=pow(sat(dot(n,normalize(vec3(-.88,.11,-.42)))*.5+.5),3.);
+  vec3 key=normalize(mix(vec3(-.115,.77,-.626),vec3(-.606,.188,-.774),smoothstep(36000.,170000.,h)));
+  float sunD=length(n-key);
+  float bright=pow(sat(dot(n,key)*.5+.5),6.);
   col+=vec3(.14,.524,1.13)*exp(-alt*.0015)*(.54+.92*bright);
   col+=vec3(.47,.79,1.1)*exp(-alt*.0036)*(.67+bright);
-  col+=vec3(2.61,.933,.26)*bright*exp(-alt*.00056)*smoothstep(17000.,129000.,h);
+  float light=exp(-sq(sunD*5.2))*2.15+exp(-sq(sunD*19.))*4.8;
+  col+=vec3(1.51,.6,.19)*light*exp(-alt*.00102);
+  col+=vec3(1.68,.68,.22)*bright*exp(-alt*.00056)*smoothstep(17000.,129000.,h);
  }
  if(h>12001. && lid.x>0.&&lid.x<1.e8){
     vec3 n=normalize(ro+d*lid.x);
@@ -200,14 +172,15 @@ vec3 outside(vec3 d,vec2 earth,vec2 lid){
     float fade=smoothstep(16000.,50000.,h);
     col+=vec3(.046,.094,.182)*pow(rimPower,3.)*fade;
     float small=exp(-max(0.,rim-impact)/220.);
-    col+=vec3(.78,.59,.44)*small*(.04+.86*fade);
+    float localShell=smoothstep(12010.,12980.,h);
+    col+=vec3(.78,.59,.44)*small*(.012+.89*fade)*localShell;
     // Bright meridian stays and brass spindles, delicate even when seen from far away.
     float a=abs(sin(atan(n.x,n.y)*4.))*.25;
     float k=abs(n.z+.172);
     float w=max(1.7e-5,(lid.x/rim)*px.y*.42);
     float rib=exp(-min(a,k)/w);
     float pin=exp(-length(vec2(a,k))/(w*5.));
-    col=mix(col,vec3(.96,.515,.164),sat(.49*rib+1.69*pin)*(.54+.46*fade));
+    col=mix(col,vec3(.96,.515,.164),sat(.29*rib+1.12*pin)*(.36+.57*fade)*localShell);
  }
  return col;
 }
@@ -275,6 +248,10 @@ void main(){
  vec3 d=rayFor(vUv);
  vec4 geom=texture2D(geometryMap,vUv);
  float depth=depthFor(vUv);
+ if(h>=11990. && geom.a>.01 && depth>2500.){
+   float planetHit=intersect(ro,d,radius).x;
+   if(planetHit>0.&&planetHit<depth-35.)geom=vec4(0.);
+ }
  vec3 col=geom.rgb;
  float waterFactor=1.-smoothstep(64.,690.,length(localEye));
  float dist=localEye.y/max(.00001,-d.y);

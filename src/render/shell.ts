@@ -22,7 +22,7 @@ export function createShell(low:boolean,noise?:T.Data3DTexture){
     u.pressed.value=pressure
     // Damp the inspection lever at game speed, but snap it after a teleport.
     const dt=t-previous
-    const k=previous<0||dt<0||dt>.5?1:1-Math.exp(-11*dt)
+    const k=previous<0||dt<=0||dt>.5?1:1-Math.exp(-11*dt)
     u.cover.value+=(covered-u.cover.value)*k
     previous=t
     iris.visible=open>0||distance<198

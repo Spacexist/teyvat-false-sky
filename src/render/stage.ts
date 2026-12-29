@@ -7,9 +7,11 @@ import {createShell} from './shell'
 import {shellGlaze} from './shellGlaze'
 import {buildVolume} from './volume'
 import skyFS from './sky.glsl?raw'
+import planetFS from './planet.glsl?raw'
 import shared from './common.glsl?raw'
 import cloudFS from './clouds.glsl?raw'
-import {blur,tone,vertex,starlight,orbitalBridge} from './look'
+import {blur,tone,vertex,starlight} from './look'
+import {orbitalBridge} from './orbit'
 
 export type ViewState={
  pose:Pose,t:number,night:number,open:number,pressure:number,covered:number,
@@ -104,7 +106,7 @@ export class Stage{
     axes:new T.Matrix3(),fov:new T.Vector2(),px:new T.Vector2(),limits:new T.Vector2(),ro:new V(),localEye:new V(),solar:new V(.68,.02,-.74).normalize(),clock:0,night:0,h:0,portal:0,gatePos:new V(),gateInv:new T.Matrix3(),lightDir:new V(),steps:48,detail:2,reflectedVP:new T.Matrix4(),reflection:0,
     justTouched:0,touchAge:100,touchAt:new T.Vector2(),mStart:new V(),mBend:new V(),mHead:new V(),mIn:0,mOut:0,mStrength:0,mRound:0,nightOutside:0,sDark:0,twinkle:0,shutter:0,skyAnchor:new V()})
   this.computeCloud=quad(shared+cloudFS,this.u)
-  this.background=quad(shared+shellGlaze+skyFS,this.u)
+  this.background=quad(shared+shellGlaze+skyFS.replace('// PLANET_SURFACE',()=>planetFS),this.u)
   this.spread=quad(blur,uni({source:glow.texture,dir:new T.Vector2(),cutoff:1.}))
   this.output=quad(tone,uni({source:glow.texture,halo:b.texture,texel:new T.Vector2(),strength:.114,fringe:0,anim:0}),true)
   this.screen.frustumCulled=false
@@ -208,7 +210,6 @@ export class Stage{
   f.near=atCity?66:atGate?110:onDeck?105:250
   f.far=atCity?1650:atGate?730:onDeck?3600:Math.max(6600,dist*1.62)
   if(!onIsland&&!onDeck&&!atGate&&!atCity)f.far=h>11800?1e6:Math.max(f.far,9700)
-  this.orbital.traverse(o=>{if(o instanceof T.Mesh)o.material.fog=false})
  }
  render(s:ViewState,cfg:Settings,size?:[number,number]){
   this.size(cfg,size); this.frameId++
@@ -222,8 +223,8 @@ export class Stage{
   const roof=this.zone(s.gate,p,this.skyDoor.root,2550)
   const district=this.zone(city,p,this.town.root,2350)
   const dp=district.length()
-  this.zone(city,p,this.orbital,1000000)
-  this.orbital.visible=H>11960&&dp>890
+  this.orbital.position.copy(center).sub(p)
+  this.orbital.visible=H>11999.
   if(H>11880||island.length()>24300)this.island.root.visible=false
   const coastChoice=s.choice?s.starChoice:0
   if(this.beach.root.visible)this.beach.update(s.t,s.night,coastChoice>0?1:coastChoice<0?2:0,home)

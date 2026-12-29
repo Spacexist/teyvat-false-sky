@@ -77,8 +77,27 @@ vec3 reversePlate(vec2 p,vec3 n,vec3 v){
   plate+=vec3(.069,.043,.022)*exp(-abs(joint-.027)*80.);
   return plate;
 }
+vec3 shutter(vec3 n,vec3 v){
+  vec2 p=vLocal.xz-vec2(-12.65,11.25);
+  float r=length(p),a=atan(p.y,p.x);
+  float star=.031+.142*pow(abs(cos(a*2.)),12.)+.03*pow(abs(cos(a*4.)),7.);
+  float disk=1.-smoothstep(star-.004,star+.004,r);
+  float dial=exp(-sqr(438.*(r-.255)))+exp(-sqr(363.*(r-.223)));
+  float tick=pow(abs(cos(a*18.)),22.)*smoothstep(.255,.265,r)*(1.-smoothstep(.28,.29,r));
+  float beam=(1.-cover)*(.87+.1*sin(timer*2.));
+  vec3 bronze=brass(n,v,vLocal,3.,.08*beam);
+  vec3 trim=brass(n,v,vLocal,5.,.31*beam);
+  vec3 iris=vec3(.007,.019,.073)+vec3(.049,.151,.231)*sin(18.*r)*sin(18.*r);
+  iris+=vec3(.089,.164,.161)*pow(.5+.5*sin(18.*a+16.*r),6.);
+  if(vLocal.y<.216){
+    vec3 lens=vec3(2.6,.97,.153)*(exp(-r*r*70.)+.23)*beam;
+    return iris+lens+vec3(3.15,2.17,.83)*disk*beam;
+  }
+  vec3 face=mix(iris,bronze,smoothstep(.231,.27,r));
+  return mix(face,trim,unit(disk+dial+tick));
+}
 void main(){
-  if(eye.y<-.02&&vLocal.x< -11.7&&abs(vLocal.z-11.25)<1.1)discard;
+  if(eye.y<-.02&&vLocal.x< -10.21&&abs(vLocal.z-11.25)<1.1)discard;
   vec3 view=eye-vP;
   float dist=max(length(view),.001);
   vec3 v=view/dist,n=normalize(vN);
@@ -101,7 +120,8 @@ void main(){
     c*=.69+.49*opened+1.53*tension;
   }else if(vPart>5.5&&vPart<6.5){
     c=vec3(1.36,.854,.427)*(.47+.35*opened+tension*1.56);
-  }else{
+  }else if(vPart>9.5)c=shutter(n,v);
+  else{
     c=brass(n,v,vLocal,vPart,.06*tension);
   }
   // Subpixel metal stays quiet when the 'door' is still a single pinprick.
@@ -213,10 +233,28 @@ function frame(low:boolean){
   b.attach(new T.CylinderGeometry(.535,.598,.175,32).translate(dx,.071,dz),F.Bronze)
   b.attach(new T.TorusGeometry(.464,.038,7,40).rotateX(HALF).translate(dx,.162,dz),F.Brass)
   b.attach(new T.CylinderGeometry(.373,.412,.05,32).translate(dx,.161,dz),F.Black)
-  b.attach(new T.CylinderGeometry(.197,.197,.031,24).translate(dx,.187,dz),F.Lip)
+  b.attach(new T.CylinderGeometry(.212,.212,.031,40).translate(dx,.187,dz),F.Shutter)
+  b.attach(new T.TorusGeometry(.222,.016,7,40).rotateX(HALF).translate(dx,.196,dz),F.Gilt)
+  b.attach(new T.TorusGeometry(.296,.011,5,40).rotateX(HALF).translate(dx,.19,dz),F.Brass)
   b.attach(new T.CylinderGeometry(.095,.095,.336,12).rotateX(HALF).translate(dx-.43,.275,dz),F.Brass)
-  b.attach(new T.CylinderGeometry(.382,.41,.087,36).translate(dx,.268,dz),F.Bronze,4)
+  b.attach(new T.CylinderGeometry(.382,.41,.087,48).translate(dx,.268,dz),F.Shutter,4)
   b.attach(new T.TorusGeometry(.334,.019,6,40).rotateX(HALF).translate(dx,.311,dz),F.Gilt,4)
+  b.attach(new T.TorusGeometry(.344,.016,6,44).rotateX(HALF).translate(dx,.226,dz),F.Brass,4)
+  b.attach(new T.TorusGeometry(.216,.011,6,44).rotateX(HALF).translate(dx,.222,dz),F.Brass,4)
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6
+    const X=Math.cos(a),Z=Math.sin(a)
+    b.attach(new T.CylinderGeometry(.024,.03,.045,8).translate(dx+.408*X,.175,dz+.408*Z),F.Brass)
+    b.attach(new T.SphereGeometry(.016,8,5).translate(dx+.299*X,.225,dz+.299*Z),F.Gilt,4)
+  }
+  for(const s of [-1,1]){
+    const z=dz+s*.267
+    const x=-edge(z)-.11
+    b.tube(F.Bronze,[new V(dx+.35,.057,z),new V(dx+1.4,.095,z+s*.043),new V(x,.162,z)],.064,16,10)
+    b.tube(F.Brass,[new V(dx+.35,.121,z),new V(dx+1.4,.159,z+s*.043),new V(x,.226,z)],.019,16,7)
+    b.attach(new T.CylinderGeometry(.087,.128,.186,10).translate(x,.211,z),F.Brass)
+    b.attach(new T.CylinderGeometry(.102,.102,.036,12).rotateX(HALF).translate(dx-.43,.275,dz+s*.154),F.Gilt)
+  }
   b.box(F.Brass,dx+.33,.358,dz,.64,.072,.118,4)
   b.attach(new T.SphereGeometry(.103,14,8).translate(dx+.626,.36,dz),F.Gilt,4)
   return b.build()

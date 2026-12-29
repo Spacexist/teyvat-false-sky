@@ -59,9 +59,9 @@ void main(){
   if(dot(n,v)<0.)n=-n;
   vec3 centre=vec3(0.,-.31,0.)-vLocal;
   float warm=unit(dot(n,normalize(centre)))*bulb.x/max(.2,dot(centre,centre));
-  vec3 c=brass(n,v,vLocal,vPart,warm*.62);
+  vec3 c=brass(n,v,vLocal,vPart,warm*.48)*vec3(.83,.79,.74);
   if(vPart>7.5){
-    c=vec3(.04,.033,.025)+vec3(2.78,1.51,.31)*bulb.x;
+    c=vec3(.04,.033,.025)+vec3(1.86,.985,.27)*bulb.x;
   }
   gl_FragColor=vec4(c,1.);
 }`
@@ -83,13 +83,13 @@ void main(){
   float tint=unit(.47-.57*vLocal.y+.27*(soap.r-.5));
   vec3 glass=mix(vec3(.039,.062,.135),vec3(.19,.077,.026),tint);
   glass+=vec3(.19,.139,.111)*fresnel;
-  float amber=(.052+.19*tint+.54*tint*tint)*(.53+swirls.r*.59+soap.b*.33);
-  float pool=.83*exp(-d2*4.7)+.34*exp(-d2*1.83);
+  float amber=(.042+.12*tint+.48*tint*tint)*(.33+swirls.r*.79+soap.b*.41);
+  float pool=.74*exp(-d2*5.93)+.265*exp(-d2*1.83);
   float core=exp(-d2*69.);
   float ripple=smoothstep(.616,.87,swirls.b)*(.12+.61*tint);
   float refraction=exp(-sqr((face-.31)*9.))*(.46+.64*soap.g);
   float shell=exp(-sqr((face-.171)*13.));
-  vec3 heat=vec3(1.09,.398,.048)*(amber+pool+ripple+.37*refraction);
+  vec3 heat=vec3(1.09,.343,.043)*(amber+pool+ripple+.37*refraction);
   heat+=vec3(3.26,2.35,.87)*core;
   heat+=vec3(.52,.256,.071)*exp(-d2*16.);
   heat+=vec3(.69,.381,.061)*tint*shell;
@@ -98,7 +98,8 @@ void main(){
   glint+=vec3(.36,.24,.16)*exp(-abs(R.y+.18+swirls.g*.075)*37.)*(.52+.41*R.x);
   glint+=vec3(.085,.154,.29)*smoothstep(.39,.87,R.y)*soap.g;
   float opacity=unit(.315+.22*tint+.36*fresnel+.14*pool);
-  vec3 color=glass*opacity+glint+bulb.x*heat;
+  float thread=exp(-sqr((swirls.b-.535)*52.))*(.092+.183*tint);
+  vec3 color=glass*opacity+glint+bulb.x*(heat+thread*vec3(.71,.33,.086));
   float tiny=smoothstep(39.,106.,bulb.y);
   color=mix(color,vec3(2.27,1.02,.24)*bulb.x,tiny*.8);
   gl_FragColor=vec4(color,opacity);
@@ -151,7 +152,7 @@ export const haloVertex=suspension+bloomUV+`
 void main(){
   vec3 centre=socket()+drop();
   float dist=distance(eye,centre),r=lamp.w;
-  float angular=max(r,dist*.00159);
+  float angular=max(r*.81,dist*.00117);
   coord=position.xy*4.;
   vec4 pos=modelViewMatrix*vec4(centre,1.);
   pos.xy+=coord*angular;
@@ -164,8 +165,9 @@ void main(){
   float w=length(coord);
   float star=smoothstep(87.,261.,pulse.y);
   float halo=(.079*exp(-w*1.31)+.022*exp(-w*.78))*(1.-smoothstep(2.5,4.,w));
-  float light=halo+star*(.38*exp(-w*1.58)+2.15*exp(-2.22*w*w));
-  float farFade=(1.-smoothstep(487.,2030.,pulse.z))*(1.-smoothstep(.1,66.,eye.y)*.91);
+  float light=halo+star*(.23*exp(-w*1.58)+1.81*exp(-2.22*w*w));
+  float farFade=(1.-smoothstep(487.,2030.,pulse.z))*(1.-smoothstep(.1,44.,eye.y)*.91);
+  farFade*=1.-.79*smoothstep(57.,346.,pulse.z);
   vec3 color=vec3(1.12,.448,.067)*light;
   color+=vec3(.49,.64,.48)*star*exp(-w*w*5.43);
   gl_FragColor=vec4(color*pulse.x*farFade,0.);

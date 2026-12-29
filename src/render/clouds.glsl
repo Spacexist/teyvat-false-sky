@@ -55,7 +55,11 @@ float cloudField(vec3 p,float lod){
  if(layer> -1510.){
   vec4 weather=noiseVol(air*.000081+vec3(.17,.25,-.4));
   layer=min(1.16*(p.y-740.),layer*.87)+dot(weather.rgb-.5,vec3(2240.,990.,290.))-186.;
-  layer-=1230.*(1.-smoothstep(780.,1680.,abs(p.x)))*smoothstep(0.,1400.,p.z);
+  // Leave a view of the sea through the two banks.
+  float lane=abs(p.x-.37*p.z+435.);
+  float localValley=1.-smoothstep(5600.,9400.,h);
+  layer-=1560.*smoothstep(1300.,2580.,-p.z)*(1.-smoothstep(490.,1440.,lane))*localValley;
+  layer-=1230.*(1.-smoothstep(780.,1680.,abs(p.x)))*smoothstep(0.,1400.,p.z)*localValley;
   layer-=1750.*(1.-smoothstep(6700.,14700.,length(p.xz-vec2(0.,18471.))));
   layer-=1550.*(1.-smoothstep(900.,3800.,abs(p.x)))*(1.-smoothstep(450.,2260.,h));
  }
@@ -89,7 +93,7 @@ void main(){
  if(a>=b||b<0.){gl_FragColor=vec4(0.);return;}
 
  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+.38*hash12(gl_FragCoord.xy));
- jitter=mix(.5,jitter,detail<.5?.28:.62);
+ jitter=mix(.5,jitter,detail<.5?.55:.73);
  float dawn=1.-smoothstep(150.,2300.,h);
  vec3 key=normalize(vec3(-.69,.63,-.65));
  vec3 fill=normalize(vec3(lightDir.x,.48,-.14));
@@ -109,7 +113,7 @@ void main(){
    // The far interval grows continuously without skipping to the horizon.
    float budget=float(n)/float(steps);
    float tail=sq(smoothstep(.45,.92,budget));
-   float size=mix(9.+cur*.0047,24.+cur*.111,tail)*scale;
+   float size=mix(9.+cur*.0047,23.+cur*(detail<.5?.042:.089),tail)*scale;
    float stride=max(size,min((203.+cur*.083)*scale,(-m-24.)*.54*sqrt(scale)));
    float width=19.+min(size,118.)*(detail<.5?.52:.47);
    float f=smoothstep(-width*.62,width*1.09,m);
@@ -136,12 +140,12 @@ void main(){
      float alpha=(1.-exp(-min(stride,b-cur)*f*.025*mix(.12,1.,smoothstep(18.,255.,cur))))*trans;
      float fade=1.-smoothstep(6700.,21500.,cur)*mix(.59,.94,dawn);
      fade*=1.-dawn*(1.-smoothstep(.03,.28,d.y))*.52;
-     fade*=1.-smoothstep(.87,1.,budget);
+     fade*=1.-smoothstep(detail<.5?.58:.82,1.,budget);
      trans-=alpha;
      acc+=vec4(rgb,1.)*(alpha*fade);
    }
-   cur+=stride*(.991+.018*jitter);
+   cur+=stride*(1.+(jitter-.5)*(detail<.5?.158:.032));
  }
- float fade=(1.-smoothstep(12500.,17600.,h))*(1.-night*.16);
+ float fade=(1.-smoothstep(9750.,16900.,h))*(1.-night*.16);
  gl_FragColor=acc*fade;
 }

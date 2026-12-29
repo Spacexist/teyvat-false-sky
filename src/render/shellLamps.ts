@@ -89,18 +89,18 @@ function arrange(low:boolean){
     pendant(near,x,z,len,r,.55+random()*.66)
   }
   // Sparse arcs and loose clusters lead into a wider, less regular star field.
-  for(let j=0;j<6;j++){
+  for(let j=0;j<5;j++){
     const span=42+random()*75
     const initial=random()*TAU
     for(let i=0;i<31;i++){
-      const angle=initial+i*.051,R=span+Math.sin(angle*3)*4+random()*2
-      pendant(sky,R*Math.cos(angle),R*Math.sin(angle),2.4+random()*4.1,.137+random()*.12,.68+random()*.56)
+      const angle=initial+i*.039+random()*.053,R=span+Math.sin(angle*3)*6+random()*9
+      pendant(sky,R*Math.cos(angle),R*Math.sin(angle),2.4+random()*4.1,.137+random()*.12,.34+random()*.54)
     }
   }
   for(let i=0;i<(low?735:1850);i++){
     const angle=random()*TAU,R=76+Math.pow(random(),1.42)*816
     const len=1.74+Math.pow(random(),2)*13,r=.148+random()*.28
-    pendant(sky,R*Math.cos(angle),R*Math.sin(angle),len,r,.42+random()*.78)
+    pendant(sky,R*Math.cos(angle),R*Math.sin(angle),len,r,.23+Math.pow(random(),2)*.87)
   }
   const merge=(a:Layout,b:Layout)=>({coords:a.coords.concat(b.coords),styles:a.styles.concat(b.styles)})
   const local=merge(hero,near)

@@ -70,6 +70,7 @@ export class Journey{
   private sampleAt=0
   private saveClock=0
   private firstOpen=false
+  private traceSealed=false
   private readonly openings:Frame[]=[]
   private focus=0
   private text=''
@@ -126,7 +127,7 @@ export class Journey{
     this.lens=false;this.lensBack=null;this.exposure=1.04;this.saveClock=0;this.flightDistance=0
     this.openings.length=0;this.cartTime=when.wait;this.dragAngle=0
     this.clock=0;this.story=0;this.chapter=0;this.guided=true;this.gate=gate;this.open=this.pressure=this.covered=0
-    this.alternate=false;this.arrived=false;this.firstOpen=false;this.choice=this.angle=this.targetAngle=this.wait=0
+    this.alternate=false;this.arrived=false;this.firstOpen=false;this.traceSealed=false;this.choice=this.angle=this.targetAngle=this.wait=0
     this.night=0;this.reading=this.finalAge=-1;this.alertTill=0;this.trail.length=0
     this.contactAge=99;this.cam=initial();this.sampleAt=0
     this.replayChoice=1;this.replayWait=1.8
@@ -137,7 +138,7 @@ export class Journey{
     const visited=this.trail.slice()
     this.begin()
     if(idx!==0)this.trail.push(...visited)
-    this.chapter=idx;this.story=places[idx].t
+    this.chapter=idx;this.story=places[idx].t;this.traceSealed=idx>=4
     this.clock=this.story
     if(idx>=4){this.open=1;this.rememberOpening()}
     if(idx===7){
@@ -403,16 +404,21 @@ export class Journey{
   }
   breakSky(){
     if(this.lens)return
-    if(Math.abs(this.height-roof)<7)this.locateGate(this.cam.p,true)
+    if(this.guided&&this.story>=when.open-12&&this.story<when.cross)this.selectGate(gate)
+    else if(Math.abs(this.height-roof)<7)this.locateGate(this.cam.p,true)
     if(this.open>0)return
     this.pressure=1;this.open=.001
     this.rememberOpening();this.sfx('release')
   }
   private record(){
-    if(this.firstOpen||this.story>when.cross||this.clock<this.sampleAt)return
+    if(this.traceSealed)return
+    // Opening the door and physically crossing it are separate moments.
+    // Force a final sample from the actual crossing, even between normal ticks.
+    this.traceSealed=this.height>=roof||this.story>=when.cross
+    if(!this.traceSealed&&this.clock<this.sampleAt)return
     this.sampleAt=this.clock+.2
     const p=this.cam.p,prev=this.trail[this.trail.length-1]
-    if(!prev||p.distanceToSquared(prev)>.58)this.trail.push(p.clone())
+    if(this.traceSealed||!prev||p.distanceToSquared(prev)>.58)this.trail.push(p.clone())
     if(this.trail.length>3200)this.trail.splice(0,this.trail.length,...this.trail.filter((_,i)=>!(i%2)))
   }
   private returned(manual=false){
@@ -584,7 +590,7 @@ export class Journey{
    const gatePos=this.gate.origin.toArray()
    const data={version:2,story:this.story,clock:this.clock,chapter:this.chapter,cam:p.p.toArray(),quat:p.q.toArray(),fov:p.fov,guide:this.guided&&!this.link,
     choice:this.choice,angle:this.targetAngle,wait:this.wait,open:this.open,night:this.night,arrived:this.arrived,reading:this.reading,
-    cartTime:this.cartTime,finalAge:this.finalAge,covered:this.covered,openings:this.openings.map(f=>f.origin.toArray()),
+    cartTime:this.cartTime,finalAge:this.finalAge,covered:this.covered,openings:this.openings.map(f=>f.origin.toArray()),traceSealed:this.traceSealed,
     yaw:this.yawLook,pitch:this.pitchLook,focus:this.focus,lookTimer:this.lookTimer,
     replayChoice:this.replayChoice,replayWait:this.replayWait,history:this.history,gatePos,trail:this.trail.slice(-2900).map(v=>v.toArray().map(x=>Math.round(x*10)/10))}
    return persist(savedKey,data)
@@ -628,6 +634,7 @@ export class Journey{
     this.open=bound(s.open,0,1,0)
     this.covered=bound(s.covered,0,1,0)
     this.firstOpen=this.openings.length>0
+    this.traceSealed=!!s.traceSealed||this.height>=roof||this.story>=when.cross
     if(this.open>0)this.rememberOpening()
     this.night=bound(s.night,0,1,0)
     if(Array.isArray(s.trail))for(const a of s.trail.slice(-2900))if(isTriple(a,3))this.trail.push(new V().fromArray(a))

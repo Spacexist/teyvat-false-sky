@@ -2,6 +2,7 @@ import {useState,type PointerEvent} from 'react'
 import {clamp,places} from '../flight/world'
 import type {Journey} from '../flight/journey'
 import {type EProps,Orb,AudioButton,Slim,Slider,Jewel,seconds} from './common'
+import {TourOverlay,FinalOverlay} from './survey'
 import {Icon,Compass,Divider} from './glyphs'
 type Props=EProps&{j:Journey}
 
@@ -18,7 +19,7 @@ function Crossroads({e,j}:Props){
    <button className="send" onClick={()=>j.lock()} disabled={!way}><kbd>E</kbd>送灯</button>
  </section>
 }
-function CompassPin({j,e}:Props){
+export function CompassPin({j,e}:Props){
  if(j.guided||j.navigating||j.cityView||j.waiting||j.lens||!e.cfg.hints||(j.arrived&&j.atSea))return null
  let x=e.aim.x,y=-e.aim.y
  const back=e.aim.z>1||e.aim.z< -1
@@ -60,12 +61,12 @@ function Return({e,j}:Props){
    <div className="end-links">
     <Slim icon="restart" on={()=>j.playBack(j.replayChoice,j.replayWait)}>重看星轨</Slim>
     <Slim icon="lamp" on={()=>void e.chapter(6)}>再送一盏</Slim>
-    <Slim icon="map" on={()=>e.open('map')}>航图</Slim>
+    {e.ledger.complete?<Slim icon="star" on={()=>void e.encore()}>第七道回声</Slim>:<Slim icon="heaven" on={()=>e.open('atlas')}>六境巡游</Slim>}
     <Slim icon="home" on={()=>e.back()}>回到标题</Slim>
    </div>
  </section>
 }
-function TouchControls({e}:EProps){
+export function TouchControls({e}:EProps){
  const [joy,update]=useState<[number,number]>([0,0])
  function motion(evt:PointerEvent<HTMLDivElement>){
    const n=evt.currentTarget
@@ -87,6 +88,8 @@ function TouchControls({e}:EProps){
 export function Flight({e,j}:Props){
  if(e.hidden)return <button className="unhide" aria-label="显示界面" onClick={()=>{e.hidden=false;e.callback()}}><Icon name="eye"/></button>
  if(j.lens)return <div className="flight"><CameraMode e={e} j={j}/><TouchControls e={e}/></div>
+ if(e.finale)return <FinalOverlay e={e} touch={<TouchControls e={e}/>}/>
+ if(e.excursion)return <TourOverlay e={e} x={e.excursion} pin={<CompassPin j={j} e={e}/>} touch={<TouchControls e={e}/>}/>
  const here=places[j.chapter]
  const text=e.readout()
  const finished=j.arrived&&j.finalAge>=0&&j.atSea
@@ -107,7 +110,7 @@ export function Flight({e,j}:Props){
      <div className="center-tray guide-bottom">
        {text&&<p key={text} className="caption" aria-live="polite">{text}</p>}
        <div className="live-controls">
-        {use&&<Slim k="E" on={()=>j.act()}>{active}</Slim>}
+        {use&&<Slim k="E" on={()=>e.action()}>{active}</Slim>}
         {offerScope&&<Slim k="B" on={()=>j.inspect()}>观察星仪</Slim>}
        </div>
      </div>

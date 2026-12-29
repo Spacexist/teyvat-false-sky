@@ -10,7 +10,7 @@ const server = await createServer({
   root: fileURLToPath(new URL('../', import.meta.url)),
   configFile: false,
   appType: 'custom',
-  server: {middlewareMode: true, hmr: false, watch: null},
+  server: {middlewareMode: true, hmr: false, ws: false, watch: null},
   optimizeDeps: {noDiscovery: true, include: []},
 })
 async function loadModules() {
@@ -37,6 +37,18 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 const fps = 60
 const dt = 1 / fps
+test('a sanctuary encountered off the main path slows flight and resolves in local coordinates', () => {
+  const frame=world.place(-32650,985)
+  let contacts=0
+  const body={resolve(p){contacts++;p.y=Math.max(1.75,p.y)}}
+  const g=new Journey({...stage,terrain:{frame,body}}, {...defaults})
+  g.free()
+  g.cam=world.fromFrame(frame,[0,3,0],[0,3,-1])
+  for(let i=0;i<120;i++)g.tick(dt,{...stationary,rise:-1})
+  assert.ok(contacts>=120)
+  assert.ok(g.speed<6)
+  near(frame.toLocal(g.cam.p).y,1.75)
+})
 function near(x, y, tolerance = 1e-6, context = '') {
   assert.ok(Math.abs(x - y) <= tolerance, context + ' expected ' + y + ', got ' + x)
 }

@@ -147,5 +147,8 @@ void main(){
    cur+=stride*(1.+(jitter-.5)*(detail<.5?.158:.032));
  }
  float fade=(1.-smoothstep(9750.,16900.,h))*(1.-night*.16);
+ // Keep the polar ribbons and moonlit river legible beyond the mountain silhouettes.
+ if(realmId>2.5&&realmId<5.5)fade*=1.-realmBlend*.86;
+ if(encore>0.)fade*=1.-.72*smoothstep(2.,11.,encore);
  gl_FragColor=acc*fade;
 }

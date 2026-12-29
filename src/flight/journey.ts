@@ -3,7 +3,7 @@ import {V,Q,Frame,pose,type Pose,type Settings,viewAt,up,right,north,center,radi
 import {guideAt} from './route'
 import type {Stage,ViewState} from '../render/stage'
 
-export type Cue='first'|'lock'|'release'|'click'|'cross'|'splash'|'light'|'chime'|'approach'|'scope'|'title'|'flip'
+export type Cue='first'|'lock'|'release'|'click'|'cross'|'splash'|'light'|'chime'|'approach'|'scope'|'title'|'flip'|'whale'|'shimmer'|'gust'|'ring'|'finish'
 export type SFX=(name:Cue)=>void
 export type Chapter=number
 export interface Controls {ahead:number;strafe:number;rise:number;boost:boolean;slow:boolean;turn:number;pitch:number}
@@ -58,11 +58,11 @@ export class Journey{
   finalAge=-1
   lens=false
   exposure=1.04
-  private lensBack:Pose|null=null
-  private v=new V()
-  private yawLook=0
-  private pitchLook=0
-  private lookTimer=0
+  protected lensBack:Pose|null=null
+  protected v=new V()
+  protected yawLook=0
+  protected pitchLook=0
+  protected lookTimer=0
   private link:Link|null=null
   private inspection:Pose|null=null
   private cartTime=when.wait
@@ -72,7 +72,7 @@ export class Journey{
   private firstOpen=false
   private traceSealed=false
   private readonly openings:Frame[]=[]
-  private focus=0
+  protected focus=0
   private text=''
   private alertTill=0
   readonly trail:V[]=[]
@@ -489,6 +489,9 @@ export class Journey{
     if(away<3)max=1.16
     if(h>roof+700&&away>950)max=Math.min(8100,Math.max(260,(h-roof)*.37),Math.max(170,away*.49))
     if(ds<24)max=3.8
+    const terrain=this.stage.terrain
+    const range=terrain?p.distanceTo(terrain.frame.origin):Infinity
+    if(terrain)max=Math.min(max,5.5+range*.115)
     if(this.lens)max*=.43
     if(c.slow)max*=.22
     if(c.boost)max*=h>roof+510?1.8:5
@@ -497,7 +500,8 @@ export class Journey{
     this.v.clampLength(0,max)
     if(this.v.lengthSq()<.000001)this.v.setScalar(0)
     const prev=p.clone()
-    const count=clamp(Math.ceil(this.v.length()*dt/(p.length()<28?.16:p.length()<1570||di<650?1.1:away<24?.16:ds<85?1.6:17)),1,72)
+    const stride=range<1400?.5:p.length()<28?.16:p.length()<1570||di<650?1.1:away<24?.16:ds<85?1.6:17
+    const count=clamp(Math.ceil(this.v.length()*dt/stride),1,72)
     let pressing=false
     for(let j=0;j<count;j++){
       const lastH=this.height
@@ -520,6 +524,12 @@ export class Journey{
         }else if((hh-roof)*(lastH-roof)<0){this.sfx('cross');this.firstOpen=true}
       }
       aboveFloor(p,.24)
+      if(terrain&&range<1400){
+        const local=terrain.frame.toLocal(p)
+        terrain.body.resolve(local)
+        p.copy(terrain.frame.toWorld(local.x,local.y,local.z))
+        aboveFloor(p,.24)
+      }
       if(this.height>420000)p.copy(radial(p).multiplyScalar(R+420000).add(center))
       if(p.length()<2200)this.stage.beach.resolve(p)
       if(di<800){

@@ -83,6 +83,53 @@ vec3 starfield(vec3 r){
  }
  return vec3(.8,.9,1.1)*c*(.08+.92*max(smoothstep(3420.,7900.,h),night));
 }
+// REGIONAL_SKIES
+// The night sea and the sky share the same moon and projected nebula.
+vec3 festivalSky(vec3 d){
+  float t=encore;
+  float k=smoothstep(1.8,11.,t);
+  vec3 sky=mix(vec3(.004,.017,.083),vec3(.0011,.0024,.019),smoothstep(.04,.7,d.y));
+  sky+=vec3(.024,.085,.117)*exp(-abs(d.y)*19.);
+  vec3 axis=normalize(vec3(-.211,.321+.159*smoothstep(0.,27.,t),-1.));
+  float r=length(d-axis);
+  float along=dot(d,normalize(vec3(-.85,.38,-.44)));
+  float across=dot(d,normalize(vec3(.21,-1.,-.44)));
+  float band=abs(across+.072*cos(along*4.1));
+  float far=exp(-sq(band*3.8));
+  vec3 coord=d*vec3(.34,.51,.18)+vec3(t*.00091,0.,.162);
+  vec4 cloud=noiseVol(coord);
+  float neb=fb(coord*2.4+cloud.gbr*.29);
+  float fine=fb(coord*6.6+cloud.brg*.17+neb*.28);
+  float line=abs(neb+.36*cloud.r+.32*fine-.822);
+  vec3 hue=mix(vec3(.056,.021,.145),vec3(.015,.206,.26),cloud.b);
+  hue=mix(hue,vec3(.206,.055,.21),smoothstep(.45,.75,fine));
+  sky+=far*hue*(.11+.64*exp(-line*8.)+.31*exp(-line*92.));
+  sky+=starfield(d)*(.89+far*2.17);
+  sky+=vec3(.17,.108,.23)*exp(-r*6.)+vec3(.028,.025,.009)*exp(-r*2.);
+  float radius=.056+.0325*smoothstep(1.6,16.,t);
+  vec3 right=normalize(cross(axis,vec3(0.,1.,0.)));
+  vec3 top=cross(right,axis);
+  vec2 p=vec2(dot(d,right),dot(d,top));
+  float a=atan(p.y,p.x),w=max(.00044,px.y*.83);
+  float lune=1.-smoothstep(radius-w,radius+w,r);
+  if(lune>.0){
+    vec2 v=p/radius;
+    vec3 normal=vec3(v,sqrt(max(.0,1.-dot(v,v))));
+    float lit=smoothstep(-.026,.11,dot(normal,normalize(vec3(-.61,.36,-.65))));
+    vec4 rock=noiseVol(normal*.52+vec3(.42,.763,.01));
+    float marine=.45+smoothstep(.46,.78,rock.r*.51+.31*rock.b+.27*fb(normal*1.4+rock.rgb*.29))*.65;
+    float crest=.17*exp(-4.*normal.z);
+    sky=mix(sky,mix(vec3(.018,.031,.116)*marine,vec3(1.55,.942,.426)*marine,lit)+crest,lune);
+  }
+  float edge=exp(-abs(r-radius)*380.);
+  sky+=vec3(.81,.527,.198)*edge;
+  float wire=abs(r-radius*1.171);
+  float tick=abs(r-radius*1.232)+.038*(1.-pow(abs(sin(a*54.+t*.22)),.12));
+  float lyre=exp(-min(wire,tick)/w);
+  lyre+=exp(-abs(r-radius*1.49)/w)*smoothstep(.76,.95,sin(a*11.+t*.071));
+  sky+=vec3(.82,.451,.154)*lyre*.55;
+  return mix(scatter(d)+starfield(d),sky,k);
+}
 // A map engraved into the glaze. Its scale becomes apparent when the
 // viewer climbs alongside a line of rivets which once read as tiny stars.
 vec3 vaultChart(vec2 p,float dist){
@@ -135,7 +182,7 @@ vec3 innerSky(vec3 d,float hit){
     vec3 enamel=vec3(.006,.013,.052);
     if(hit<680.) enamel=mix(paintedGlaze(p,hit),enamel,smoothstep(150.,680.,hit));
     c=mix(c,enamel,t*zone);
-    float chartGlow=smoothstep(4850.,8360.,h)*(1.-smoothstep(11580.,11980.,h));
+    float chartGlow=smoothstep(4850.,8360.,h)*(1.-smoothstep(11580.,11980.,h))*(1.-realmBlend);
     if(chartGlow>.001&&hit<25000.)
       c+=vaultChart(p,hit)*chartGlow*(1.-smoothstep(4100.,22000.,hit))*smoothstep(60.,290.,hit);
     // Tangent sunlight catches the seam's lower edge and the round atmosphere below.
@@ -187,10 +234,16 @@ vec3 outside(vec3 d,vec2 earth,vec2 lid){
 vec3 sky(vec3 d){
  vec2 cap=intersect(ro,d,rim);
  vec2 ground=intersect(ro,d,radius);
+ if(encore>=0.&&d.y>=-.018)return festivalSky(d);
  if(h>=12000.)return outside(d,ground,cap);
- if(ground.x>0.&&ground.x<1e8)return planet(d,ro+d*ground.x,ground.x);
+ if(ground.x>0.&&ground.x<1e8){
+    vec3 base=planet(d,ro+d*ground.x,ground.x);
+    if(realmBlend>.001)base=regionalGround(d,ground.x,base);
+    return base;
+ }
  float hit=cap.y;
  vec3 c=innerSky(d,hit);
+ if(realmBlend>.001)c=regionalSky(d,c);
  if(h>8900.)c=mix(c,space(d),hole(d,hit)*smoothstep(.0002,.026,portal)*(1.-smoothstep(1750.,2540.,hit)));
  return c;
 }
@@ -216,6 +269,7 @@ vec3 sea(vec3 d,float distanceSea,float depth,vec4 geo,vec2 uv){
  vec3 reflectionDir=reflect(d,n);
  vec3 r=mix(d*vec3(1.,-1.,1.),reflectionDir,.75);
  vec3 skyCol=scatter(normalize(r))+meteorLight(normalize(mix(r,d*vec3(1.,-1.,1.),.45)));
+ if(encore>=0.)skyCol=festivalSky(normalize(r));
  if(reflection>.5){
    vec4 clip=reflectedVP*vec4(X,1.);
    vec2 lookup=clip.xy/clip.w*.5+.5+n.xz*vec2(.36,.6);
@@ -233,7 +287,7 @@ vec3 sea(vec3 d,float distanceSea,float depth,vec4 geo,vec2 uv){
  vec3 water=mix(shallows,deep,smoothstep(4.,29.,distanceSea));
  water*=mix(vec3(1.),vec3(.058,.122,.22),night);
  water=mix(water,mix(refr.rgb,geo.rgb,.23)*vec3(.41,.96,.95),tr*.91);
- vec3 color=mix(water,skyCol*.75,.041+.815*pow(amount,1.75));
+ vec3 color=mix(water,skyCol*(encore>=0.?.93:.75),.041+.815*pow(amount,1.75));
  // A second image on the instrument's shallow water. Its complete track must fit the pool.
  vec3 pooled=normalize(vec3(d.x+n.x*.103,-d.y*2.68+n.z*.24,d.z));
  color+=meteorLight(pooled)*vec3(.76,.58,.39)*smoothstep(.4,2.,distanceSea);

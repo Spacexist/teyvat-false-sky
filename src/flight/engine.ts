@@ -4,9 +4,14 @@ import { Instrument } from '../render/instrument'
 import { buildVolume } from '../render/volume'
 import { Journey, type Controls, savedKey, prefsKey, safeStorage, persist,stationary,loadHistory } from './journey'
 import { Soundstage } from './sound'
-import { places,clamp,sat,city,V,defaults, type Tier, type Settings, when,altitude,gate,scopeView } from './world'
+import { places,clamp,defaults, type Tier, type Settings, smooth } from './world'
+import { Atlas,Ledger,available,sites,excursionKey,currentKey,isPlace } from '../odyssey/archive'
+import { type Place,closestStop,regions } from '../odyssey/chart'
+import { Excursion } from '../odyssey/excursion'
+import { Finale } from '../odyssey/finale'
+import type {Visit} from '../render/stage'
 
-export type Panel = 'settings'|'keys'|'map'|'pause'|'confirm'|'trips'|null
+export type Panel = 'settings'|'keys'|'map'|'pause'|'confirm'|'trips'|'atlas'|null
 const isNav=(e:Event)=>e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement
 const raf=()=>new Promise<void>(ok=>requestAnimationFrame(()=>ok()))
 function resolveSettings(raw:Partial<Settings>,weak:boolean):Settings {
@@ -24,6 +29,11 @@ export class Engine {
   scene:Stage|null=null
   instrument:Instrument|null=null
   sound=new Soundstage()
+  atlas:Atlas|null=null
+  ledger=new Ledger()
+  recent=safeStorage(excursionKey)
+  latest=safeStorage(currentKey)
+  nearby?:Place
   cfg:Settings
   panel:Panel=null
   running=false
@@ -74,7 +84,8 @@ export class Engine {
     this.cfg=resolveSettings(safeStorage(prefsKey),this.ctx?.weak||false)
     this.activeTier=this.cfg.tier
     this.muted=this.cfg.volume===0
-    if(this.saved?.version!==2||!Number.isFinite(this.saved?.chapter)||!places[this.saved.chapter])this.saved=null
+    if(this.saved?.version!==2||!Number.isInteger(this.saved?.chapter)||!places[this.saved.chapter])this.saved=null
+    if(!isPlace(this.recent?.id)||this.recent.version!==1||!available(this.recent.id))this.recent=null
     window.addEventListener('keydown',this.down)
     window.addEventListener('keyup',this.up)
     window.addEventListener('blur',this.blur)
@@ -92,8 +103,24 @@ export class Engine {
     this.frameID=requestAnimationFrame(this.loop)
   }
   get loaded(){return !!this.scene&&!this.booting}
+  get excursion(){return this.game instanceof Excursion?this.game:undefined}
+  get finale(){return this.game instanceof Finale?this.game:undefined}
+  get lastArea():Place|undefined{return this.latest==='excursion'&&this.recent?this.recent.id:undefined}
+  get canResume(){return !!this.saved||!!this.lastArea}
+  get placeName(){return this.finale?'第七道回声':this.excursion?.title??places[this.game?.chapter||0].name}
   get helpOn(){return this.cfg.hints&&this.idle<4.5}
-  get topAction(){const j=this.game;return !j?'':j.cityView?'离开星仪':j.nearSphere?'观察星仪':j.atCover?(j.covered?'打开遮片':'合上遮片'):j.nearCity&&!j.choice&&!j.waiting?'靠近转桥':j.atSea?(j.replaySkip?'跳到出桥':'重放星轨'):Math.abs(j.height-12000)<7&&!j.open?'推开天幕':''}
+  get topAction(){
+    const j=this.game
+    if(!j)return ''
+    if(this.finale)return this.finale.finished?'再次出航':'下一幕'
+    if(this.excursion)return this.excursion.canAct?this.excursion.entry.act:'直达终点'
+    if(this.nearby)return '探访'+sites[this.nearby].name
+    return j.cityView?'离开星仪':j.nearSphere?'观察星仪':j.atCover?(j.covered?'打开遮片':'合上遮片'):j.nearCity&&!j.choice&&!j.waiting?'靠近转桥':j.atSea?(j.replaySkip?'跳到出桥':'重放星轨'):Math.abs(j.height-12000)<7&&!j.open?'推开天幕':''
+  }
+  action(){
+    if(this.nearby&&!this.excursion){void this.explore(this.nearby);return}
+    this.game?.act()
+  }
   readout(){
     const j=this.game
     if(!j)return ''
@@ -132,10 +159,13 @@ export class Engine {
    if(!this.ctx||this.booting)return false
    this.booting=true;this.progress=8;this.error='';this.callback()
    const old=this.game
-   if(old&&this.running){old.save();this.saved=safeStorage(savedKey)}
+   const restoreArea=this.running?this.excursion?.id:undefined
+   const finalTime=this.running?this.finale?.at:undefined
+   if(old&&this.running){old.save();this.refreshSaves()}
    try{
     await raf()
     if(this.scene){
+      this.excursion?.dispose();this.finale?.dispose();this.atlas?.dispose()
       this.scene.dispose();this.ctx=graphics(this.canvas);this.scene=null
     }
     this.progress=24;this.callback()
@@ -147,9 +177,12 @@ export class Engine {
     this.activeTier=this.cfg.tier
     this.instrument=new Instrument()
     this.scene.fx.add(this.instrument.group)
-    this.game=new Journey(this.scene,this.cfg)
+    this.atlas=new Atlas(this.activeTier==='light')
+    this.game=finalTime!==undefined?new Finale(this.scene,this.cfg,this.ledger):restoreArea?new Excursion(this.scene,this.cfg,this.atlas.enter(restoreArea),this.ledger):new Journey(this.scene,this.cfg)
     this.game.sfx=this.sound.cue
-    if(this.saved&&this.running)this.game.restore(this.saved)
+    if(finalTime!==undefined)this.finale?.seek(finalTime)
+    else if(restoreArea&&this.recent)this.game.restore(this.recent)
+    else if(this.saved&&this.running)this.game.restore(this.saved)
     this.progress=79;this.callback()
     await raf()
     this.render()
@@ -164,28 +197,90 @@ export class Engine {
     return false
    }finally{this.booting=false;this.callback()}
   }
-  async start(action:'new'|'resume'|number='new'){
+  private prepareFlight(){
+    this.sound.pause(false)
+    this.linkUI(true);this.resetTime=0;this.backPanel=null
+    this.running=true;this.hidden=false;this.panel=null;this.resetTimer()
+    if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
+  }
+  async encore(){
+    if(this.booting||this.capture||!this.ledger.complete)return
+    const clean=this.hidden&&!!this.excursion?.passage
+    this.sound.unlock();this.save()
+    const ready=await this.boot()
+    if(!ready||!this.scene)return
+    this.booting=true;this.progress=57;this.callback()
+    try{
+      await raf()
+      const coda=new Finale(this.scene,this.cfg,this.ledger)
+      coda.sfx=this.sound.cue
+      coda.history=loadHistory(this.saved?.history)
+      this.drop();this.excursion?.dispose();this.finale?.dispose()
+      this.game=coda;this.nearby=undefined
+      this.progress=87;this.callback()
+      await raf()
+      this.prepareFlight();this.hidden=clean;this.render();this.progress=100
+      await raf()
+      this.error=''
+    }catch(reason){
+      console.error(reason);this.error='夜航未能载入，可在设置里切换轻量画质。'
+      this.running=false;this.panel=null;this.sound.pause(true)
+    }finally{this.booting=false;this.resetTimer();this.callback()}
+  }
+  async explore(id:Place,resume=false,trial=false,sequence=false){
+    if(this.booting||this.capture||!available(id))return
+    const clean=this.hidden&&sequence&&!!this.excursion?.passage
+    this.sound.unlock()
+    this.save()
+    const ready=await this.boot()
+    if(!ready||!this.atlas||!this.scene)return
+    this.booting=true;this.progress=54;this.callback()
+    try{
+      await raf()
+      const old=this.excursion
+      const tour=new Excursion(this.scene,this.cfg,this.atlas.enter(id),this.ledger)
+      tour.sfx=this.sound.cue;tour.sequence=sequence
+      if(resume&&this.recent?.id===id)tour.restore(this.recent)
+      if(trial)tour.launchTrial()
+      this.drop()
+      old?.dispose();this.finale?.dispose()
+      this.game=tour;this.nearby=undefined
+      this.progress=82;this.callback()
+      await raf()
+      this.prepareFlight();this.hidden=clean;this.render();this.progress=100
+      await raf()
+      this.error=''
+    }catch(reason){
+      console.error(reason)
+      this.error='未完成巡游载入，请检查画质后重新进入。'
+      this.running=false;this.panel=null;this.sound.pause(true)
+    }finally{this.booting=false;this.resetTimer();this.save();this.callback()}
+  }
+  async start(action:'new'|'resume'|'main'|number='new'){
    if(this.booting)return
+   if(action==='resume'&&this.lastArea){await this.explore(this.lastArea,true);return}
    this.sound.unlock()
    const ready=await this.boot()
-   if(!ready||!this.game)return
+   if(!ready||!this.game||!this.scene)return
+   if(this.excursion||this.finale){
+     this.save();this.excursion?.dispose();this.finale?.dispose()
+     this.game=new Journey(this.scene,this.cfg)
+     this.game.sfx=this.sound.cue
+   }
    const j=this.game
-   if(action==='resume'&&this.saved){if(!j.restore(this.saved))j.begin()}
+   if((action==='resume'||action==='main')&&this.saved){if(!j.restore(this.saved))j.begin()}
    else {
     if(this.saved)j.history=loadHistory(this.saved.history)
     if(typeof action==='number')j.jump(action)
     else j.begin()
    }
-   this.sound.pause(false)
-   this.held.clear();this.running=true;this.hidden=false;this.panel=null;this.resetTimer()
-   this.startedAt=performance.now();this.idle=0
-   if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
+   this.prepareFlight()
    this.render();this.callback();this.save()
   }
   async chapter(i:number){
     if(this.booting||this.capture)return
     this.sound.cue('flip')
-    if(!this.game||!this.running||this.activeTier!==this.cfg.tier){await this.start(i);return}
+    if(!this.game||!this.running||this.excursion||this.finale||this.activeTier!==this.cfg.tier){await this.start(i);return}
     if(this.game.lens)this.photo()
     this.linkUI(true)
     this.game.jump(i)
@@ -193,7 +288,7 @@ export class Engine {
     this.hidden=false;this.panel=null;this.render();this.resetTimer();this.save()
     this.callback()
   }
-  private linkUI(yes:boolean){this.idle=0;this.flashFrame=yes;this.held.clear();this.drop()}
+  private linkUI(yes:boolean){this.idle=0;this.flashFrame=yes;this.held.clear();this.drop();this.analog={...stationary}}
   resetTimer(){this.last=performance.now();this.lastFpsTime=this.last;this.steps=0;this.idle=0}
   open(panel:Panel){
     if(this.booting||this.capture)return
@@ -222,7 +317,15 @@ export class Engine {
   }
   save=()=>{
     if(!this.game||!this.running||this.booting)return
-    this.game.save();this.saved=safeStorage(savedKey)
+    if(this.game.save()&&!this.excursion)persist(currentKey,'main')
+    this.refreshSaves()
+  }
+  private refreshSaves(){
+    this.saved=safeStorage(savedKey)
+    if(this.saved?.version!==2||!Number.isInteger(this.saved?.chapter)||!places[this.saved.chapter])this.saved=null
+    this.recent=safeStorage(excursionKey)
+    if(!isPlace(this.recent?.id)||this.recent.version!==1||!available(this.recent.id))this.recent=null
+    this.latest=safeStorage(currentKey)
   }
   toggleSound(){
     this.sound.unlock()
@@ -253,7 +356,7 @@ export class Engine {
      if(!blob)throw Error('missing pixels')
      const url=URL.createObjectURL(blob)
      const a=document.createElement('a');a.href=url
-     a.download='虚假之天-'+places[g.chapter].name+'-'+new Date().toISOString().replace(/[.:]/g,'-')+'.png'
+     a.download='虚假之天-'+this.placeName+'-'+new Date().toISOString().replace(/[.:]/g,'-')+'.png'
      document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)
      this.toast('已导出无界面照片  ·  '+size.join(' × '))
     }catch{this.toast('导出未完成，请改用普通尺寸。')}
@@ -276,8 +379,9 @@ export class Engine {
     if(e.code==='KeyG'){void this.fullscreen();return}
     if(e.code==='KeyV'){this.toggleSound();return}
     if(!this.running){
-      if(e.code==='Enter'||e.code==='Space'){e.preventDefault();void this.start(this.saved?'resume':'new')}
+      if(e.code==='Enter'||e.code==='Space'){e.preventDefault();void this.start(this.canResume?'resume':'new')}
       else if(e.code==='KeyM')this.open('map')
+      else if(e.code==='KeyJ')this.open('atlas')
       return
     }
     const j=this.game!
@@ -287,11 +391,18 @@ export class Engine {
     if(code==='KeyP'){this.photo();return}
     if(code==='KeyH'){this.hidden=!this.hidden;this.callback();return}
     if(code==='KeyM'||code==='Tab'){if(j.lens)this.photo();this.open('map');return}
+    if(code==='KeyJ'){if(j.lens)this.photo();this.open('atlas');return}
     if(code==='KeyK'){this.open('keys');return}
     if(j.lens&&code==='Enter'){void this.captureImage();return}
     if(!j.lens){
       if(code==='KeyF'){j.toggleGuide();return}
-      if(code==='KeyE'||code==='Enter'){j.act();return}
+      if(code==='KeyE'||code==='Enter'){this.action();return}
+      if(code==='KeyT'&&this.excursion){
+        const x=this.excursion
+        if(x.trial)x.endTrial()
+        else x.launchTrial()
+        this.callback();return
+      }
       if(code==='KeyR'){this.resetTime=performance.now();j.resetView();return}
       if(code==='KeyO'){void this.chapter(4);return}
       if(j.waiting&&(code==='KeyA'||code==='ArrowLeft'||code==='Digit1')){j.snap(1);return}
@@ -352,11 +463,12 @@ export class Engine {
    else if(drag.dist<5&&performance.now()-drag.t<400){
      const j=this.game
      if(j.lens)return this.drop()
+     if(this.excursion||this.finale)return this.drop()
      if(j.atSea){
        const u=e.clientX/innerWidth,v=e.clientY/innerHeight
        if(v>.54&&u>.42)j.touchWater((u-.5)*8,-.6-4*(1.-v))
        else j.act()
-     }else if(this.topAction)j.act()
+     }else if(this.topAction)this.action()
    }
    this.drop()
   }
@@ -395,7 +507,7 @@ export class Engine {
         c.strafe=c.ahead=c.rise=0
        }
        if(pressed(3))this.game?.toggleGuide()
-       if(pressed(0))this.game?.act()
+       if(pressed(0))this.action()
        if(pressed(11)){this.game?.resetView();this.padReset=performance.now()}
        if(buttons[11]&&this.padReset>0&&performance.now()-this.padReset>1100){this.game?.emergency();this.padReset=0}
      }
@@ -427,6 +539,18 @@ export class Engine {
     if(this.resetTime>0&&time-this.resetTime>1100){g.emergency();this.resetTime=0}
     const count=clamp(Math.ceil(delta*60),1,29)
     for(let i=0;i<count;i++)g.tick(delta/count,c)
+    const transfer=this.excursion?.passage
+    if(transfer?.complete){
+      if(transfer.to==='home'){
+         if(this.ledger.complete)void this.encore()
+         else {
+           const x=this.excursion!
+           x.dispose();x.sequence=false
+           this.open('atlas')
+         }
+      }else void this.explore(transfer.to,false,false,true)
+      return
+    }
     this.sound.update(g,this.muted)
     try{this.render()}catch(e){console.error(e);this.error='画面异常，已保存当前位置。请尝试轻量画质。';this.open('settings')}
     if(time-this.refreshUI>65){this.refreshUI=time;this.callback()}
@@ -436,13 +560,39 @@ export class Engine {
     const g=this.game,s=this.scene
     this.instrument?.update(g.clock,g.cam.p,g.trail,g.cityView)
     s.r.toneMappingExposure=g.exposure
-    s.render(g.view,this.cfg,size)
+    const x=this.excursion
+    let visit:Visit|undefined
+    this.nearby=undefined
+    if(this.finale)this.finale.draw()
+    else if(x){const data=x.prepare();if(!x.passage)visit=data}
+    else if(!g.guided&&this.atlas){
+      const id=closestStop(g.cam.p)
+      if(id&&available(id)){
+         const linked=this.atlas.enter(id)
+         this.nearby=id
+         visit={id,realm:linked.realm,time:g.clock,step:this.delta,reaction:-1,found:this.ledger.tokens.includes(id)}
+      }
+    }
+    const frame=g.view
+    // A wide landscape shot needs a little more vertical field of view in portrait.
+    const aspect=size?size[0]/size[1]:window.innerWidth/window.innerHeight
+    if(!g.lens&&aspect<1.25&&(x||this.finale)){
+      const fit=Math.min(2.67,1.25/aspect)
+      const fov=2*Math.atan(Math.tan(frame.pose.fov*Math.PI/360)*fit)*180/Math.PI
+      frame.pose={...frame.pose,fov:clamp(fov,25,107)}
+    }
+    if(this.nearby){
+      const site=regions[this.nearby],r=site.frame.origin.distanceTo(g.cam.p)
+      frame.night+=(site.night-frame.night)*(1-smooth(site.range*.56,site.range,r))
+    }
+    s.render(frame,this.cfg,size,visit)
     this.aim.copy(g.target).sub(g.cam.p).project(s.camera)
   }
   dispose(){
    this.active=false
    this.save();cancelAnimationFrame(this.frameID)
    this.sound.close()
+   this.excursion?.dispose();this.finale?.dispose();this.atlas?.dispose()
    this.scene?.dispose()
    window.removeEventListener('keydown',this.down);window.removeEventListener('keyup',this.up)
    window.removeEventListener('blur',this.blur);window.removeEventListener('pagehide',this.save)

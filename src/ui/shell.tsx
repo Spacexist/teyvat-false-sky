@@ -1,10 +1,12 @@
 import {useRef,useEffect,useState} from 'react'
 import {places,type Settings,type Tier} from '../flight/world'
 import type {Panel} from '../flight/engine'
-import {type Trip} from '../flight/journey'
+import {type Trip,loadHistory} from '../flight/journey'
 import {Compass,Divider,Icon} from './glyphs'
 import {type EProps,Orb,FullButton,AudioButton,Slim,Jewel,overline,Slider,seconds} from './common'
 import cover from '../assets/cover.png?inline'
+import {RoamingMap,ChartTabs} from './survey'
+import {sites} from '../odyssey/archive'
 
 const previews=import.meta.glob('../assets/flight-*.webp',{eager:true,query:'?inline',import:'default'}) as Record<string,string>
 const stills=[0,105,231,243,323,410,443,628].map(i=>previews['../assets/flight-'+i+'.webp'])
@@ -18,7 +20,7 @@ function Glints(){
 }
 
 export function Title({e}:EProps){
- const save=e.saved
+ const save=e.lastArea?e.recent:e.saved
  return <section className="title-screen" aria-label="主菜单" inert={!!e.panel||e.booting}>
     <img className="keyart" alt="" src={cover} draggable={false}/>
     <div className="keygrad"/><Glints/>
@@ -29,10 +31,11 @@ export function Title({e}:EProps){
       <span className="latin">BEYOND THE FIRMAMENT</span>
     </div>
     <div className="start-menu">
-      {save&&<div className="save-label"><Icon name="compass" size={16}/>{places[save.chapter]?.name}<span>·</span>{save.guide?'巡航中':'自由飞行'}</div>}
+      {save&&<div className="save-label"><Icon name="compass" size={16}/>{e.lastArea?sites[e.lastArea].name:places[save.chapter]?.name}<span>·</span>{save.trial?'星环竞速':save.guide?'巡航中':'自由飞行'}</div>}
       <Jewel on={()=>void e.start(save?'resume':'new')} disabled={!e.ctx}>{save?'继续旅程':'启程'}</Jewel>
       <div className="menu-links">
        {save&&<Slim on={()=>e.open('confirm')} icon="restart">新旅程</Slim>}
+       <Slim on={()=>e.open('atlas')} icon="heaven">六境巡游</Slim>
        <Slim on={()=>e.open('map')} icon="map">航图</Slim>
        <Slim on={()=>e.open('keys')} icon="book">操作指南</Slim>
       </div>
@@ -48,14 +51,15 @@ export function Loading({e}:EProps){
  </div>
 }
 function Atlas({e}:EProps){
- const index=e.running?e.game?.chapter:e.saved?.chapter
+ const index=e.running&&!e.excursion?e.game?.chapter:e.saved?.chapter
  return <>
+    <ChartTabs e={e}/>
     <div className="atlas">{places.map((o,i)=><button className={'place '+(index===i?'active-place':'')} key={o.number} onClick={()=>void e.chapter(i)}>
       <div className="preview"><img src={stills[i]} alt=""/><span className="roman">{o.number}</span></div>
       <div className="place-title">{o.name}{index===i&&<span className="here"><Icon name="star" size={12}/>此处</span>}</div>
       <p>{o.sub}</p>
     </button>)}</div>
-    <p className="help">选择一处直接飞往 · 自动存档会更新，已送出的星灯仍会保留</p>
+    <p className="help">选择一处直接飞往 · 主线进度会更新，已送出的星灯和巡游进度会保留</p>
  </>
 }
 
@@ -67,7 +71,7 @@ function Guide(){
  return <>
    <p className="intro">循着金光起飞，途中随时可以停下来。到了折星桥，拖动铜柄为星灯换轨。</p>
    <div className="guide-grid">{tutorials.map((set,i)=><div key={i}>{set.map(([k,a,g])=><div key={k} className="bind"><kbd>{k}</kbd><span>{a}</span><small>{g}</small></div>)}</div>)}</div>
-   <p className="help">屏幕上也可直接点按按钮。触屏单指旋转视角，双指缩放，左下区域滑动控制飞行。</p>
+   <p className="help">J 打开六境巡游，选择「连游六境」可自动游览和互动。单独探访时按 E 直达，再按 E 唤醒风景。<br/>T 开始或退出星环竞速。触屏单指旋转视角，双指缩放，左下区域滑动控制飞行。</p>
  </>
 }
 const tiers:[Tier,string][]=[['light','轻量'],['high','精细'],['film','电影']]
@@ -92,7 +96,7 @@ function Options({e}:EProps){
      {bools.filter((_,i)=>i===0||i===3).map(([k,label])=><button key={k} className="control toggle" role="switch" aria-checked={c[k]} onClick={()=>e.update(k,!c[k])}><span>{label}</span><i/></button>)}
    </>:<>
      <Slider label="主音量" val={c.volume} on={n=>e.update('volume',n)}/>
-     <Slider label="归航配乐" val={c.music} on={n=>e.update('music',n)}/>
+     <Slider label="配乐音量" val={c.music} on={n=>e.update('music',n)}/>
      <button className="control toggle" role="switch" aria-checked={e.muted} onClick={()=>e.toggleSound()}><span>静音</span><i/></button>
      <p className="explain">{e.sound.failed?'声音加载受限。仍可以静音飞行。':'开场听海浪和风声，越过天幕之后，请留心星灯的轻响。'}</p>
    </>}</div>
@@ -102,17 +106,19 @@ function Options({e}:EProps){
 function Pause({e}:EProps){
  const j=e.game!
  return <>
-   <div className="pause-place"><Icon name="compass" size={20}/>{places[j.chapter].name} · {j.guided?'循光巡航':'自由飞行'}</div>
+   <div className="pause-place"><Icon name="compass" size={20}/>{e.placeName} · {e.excursion?.trial?'星环竞速':j.guided?'循光巡航':'自由飞行'}</div>
    <Jewel on={()=>void e.close()} icon="play">继续飞行</Jewel>
    <div className="pause-menu">
      <Slim icon="map" on={()=>e.open('map')}>航图</Slim><Slim icon="photo" on={()=>e.photo()}>摄影</Slim>
+     <Slim icon="heaven" on={()=>e.open('atlas')}>六境巡游</Slim>
+     {e.excursion||e.finale?<Slim icon="back" on={()=>void e.start('main')}>返回主线</Slim>:<Slim icon="compass" on={()=>void e.fullscreen()}>{document.fullscreenElement?'退出全屏':'全屏'}</Slim>}
      <Slim icon="book" on={()=>e.open('keys')}>操作指南</Slim><Slim icon="settings" on={()=>e.open('settings')}>设置</Slim>
      <Slim icon="lamp" on={()=>e.open('trips')}>我的星轨</Slim><Slim icon="home" on={()=>e.back()}>回到标题</Slim>
    </div>
  </>
 }
 function History({e}:EProps){
- const history=e.game?.history??[]
+ const history:Trip[]=e.excursion?loadHistory(e.saved?.history):e.game?.history??[]
  async function playback(trip:Trip){
    await e.chapter(7);e.game?.playBack(trip.way,trip.wait)
  }
@@ -120,7 +126,7 @@ function History({e}:EProps){
    {history.length?<><div className="history">{history.map((h,i)=><button key={i} onClick={()=>void playback(h)}><span>0{i+1}</span><Icon name={h.way===1?'flower':'bell'}/><span>{h.way===1?'花窗':'钟楼'}</span><small>等候 {seconds(h.wait)}</small><Icon name="play"/></button>)}</div><p className="help">点按回到潮镜台，重放最近六次过桥的星光。</p></>:<div className="empty"><Compass size={60}/><p>第一盏灯还在等你。</p><Jewel on={()=>void e.chapter(6)}>去折星桥</Jewel></div>}
  </>
 }
-const headings={'settings':['航行设置','SETTINGS'],'keys':['操作指南','FLIGHT MANUAL'],'map':['航图','CELESTIAL ATLAS'],'pause':['暂歇','INTERLUDE'],'confirm':['开启新旅程','A NEW JOURNEY'],'trips':['我的星轨','STELLAR ECHOES']}
+const headings={'settings':['航行设置','SETTINGS'],'keys':['操作指南','FLIGHT MANUAL'],'map':['航图','CELESTIAL ATLAS'],'atlas':['六境巡游','THE SIX ECHOES'],'pause':['暂歇','INTERLUDE'],'confirm':['开启新旅程','A NEW JOURNEY'],'trips':['我的星轨','STELLAR ECHOES']}
 export function Modal({e,current}:EProps&{current:NonNullable<Panel>}){
  const dialog=useRef<HTMLElement>(null)
  useEffect(()=>{
@@ -140,7 +146,7 @@ export function Modal({e,current}:EProps&{current:NonNullable<Panel>}){
     <section role="dialog" aria-modal="true" tabIndex={-1} aria-label={title} key={current} ref={dialog} className={'panel panel-'+current}>
       <div className="corner"/><div className="panel-close"><Orb icon="close" hint="返回 · Esc" on={()=>void e.close()}/></div>
       <header>{overline(en)}<h2>{title}</h2><Divider/></header>
-      {current==='map'?<Atlas e={e}/>:current==='keys'?<Guide/>:current==='settings'?<Options e={e}/>:current==='pause'?<Pause e={e}/>:current==='trips'?<History e={e}/>:<>
+      {current==='atlas'?<RoamingMap e={e}/>:current==='map'?<Atlas e={e}/>:current==='keys'?<Guide/>:current==='settings'?<Options e={e}/>:current==='pause'?<Pause e={e}/>:current==='trips'?<History e={e}/>:<>
         <p className="intro">从潮镜台重新启程，将替换当前的飞行位置。<br/>已送出的星灯和它们的轨迹会保留。</p>
         <div className="actions"><Slim on={()=>void e.close()}>取消</Slim><Jewel on={()=>void e.start('new')}>重新启程</Jewel></div>
       </>}

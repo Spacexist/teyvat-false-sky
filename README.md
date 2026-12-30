@@ -4,7 +4,7 @@
 
 ![凌绡从潮镜台展翼起飞](docs/follow.webp)
 
-[**下载可离线游玩的单文件版**](https://github.com/Spacexist/teyvat-false-sky/releases/latest/download/Teyvat-False-Sky.html)　·　[28.5 秒飞行演示](https://github.com/Spacexist/teyvat-false-sky/releases/download/v2.1.0/Teyvat-False-Sky-Lingxiao.mp4)　·　[版本记录](https://github.com/Spacexist/teyvat-false-sky/releases)
+[**下载可离线游玩的单文件版**](https://github.com/Spacexist/teyvat-false-sky/releases/latest/download/Teyvat-False-Sky.html)　·　[凌绡实机人像](docs/lingxiao.webp)　·　[版本记录](https://github.com/Spacexist/teyvat-false-sky/releases)
 
 《虚假之天》是一部单人 3D 飞行短篇。你操控引星使凌绡，穿过六处风景，追一盏会拐弯的星灯。它借用了《原神》中「虚假之天」和「命之座」的意象。凌绡、星灯、折星桥、六境及其故事属于这部非官方同人作品的原创设想，与游戏官方无关联。
 

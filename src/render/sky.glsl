@@ -1,4 +1,8 @@
 uniform sampler2D geometryMap;
+uniform sampler2D pilotColor;
+uniform sampler2D pilotDepth;
+uniform vec4 pilotInfo;
+uniform vec4 pilotSurface;
 uniform sampler2D cloudMap;
 uniform sampler2D mirrorMap;
 uniform mat4 reflectedVP;
@@ -255,6 +259,13 @@ vec3 seaNormal(vec2 coord,float dst){
  float d=1.-smoothstep(18.,540.,dst);
  vec2 g=(a.rg-.5)*vec2(.198,.229)+(b.rb-.5)*vec2(.215,.227);
  g+=vec2(cos(coord.x*7.8+coord.y*13.+clock*2.7),sin(coord.x*3.6+coord.y*9.6-clock*2.245))*.014;
+ if(pilotSurface.z>.01){
+   vec2 delta=coord-pilotSurface.xy;
+   float radius=length(delta);
+   float crest=cos((radius-clock*.72)*16.);
+   float falloff=smoothstep(.05,.24,radius)*(1.-smoothstep(.34,1.63,radius));
+   g+=pilotSurface.z*.086*delta/(radius+.002)*falloff*crest;
+ }
  if(touchAge<4.){
    vec2 delta=coord-touchAt;
    float q=length(delta)-touchAge*1.52;
@@ -288,6 +299,15 @@ vec3 sea(vec3 d,float distanceSea,float depth,vec4 geo,vec2 uv){
  water*=mix(vec3(1.),vec3(.058,.122,.22),night);
  water=mix(water,mix(refr.rgb,geo.rgb,.23)*vec3(.41,.96,.95),tr*.91);
  vec3 color=mix(water,skyCol*(encore>=0.?.93:.75),.041+.815*pow(amount,1.75));
+ if(pilotSurface.z>.01){
+   vec2 offset=p.xz-pilotSurface.xy;
+   float radius=length(offset);
+   float speed=pilotSurface.w;
+   float wing=exp(-sq(offset.y*2.6)-sq(offset.x*(1.5-.56*speed)));
+   color*=1.-pilotSurface.z*(.27*exp(-sq(radius*2.8))+.21*wing);
+   float r=sin((radius-clock*.72)*16.);
+   color+=pilotSurface.z*pow(sat(r),10.)*vec3(.066,.161,.19)*smoothstep(.11,.44,radius)*(1.-smoothstep(.54,1.41,radius));
+ }
  // A second image on the instrument's shallow water. Its complete track must fit the pool.
  vec3 pooled=normalize(vec3(d.x+n.x*.103,-d.y*2.68+n.z*.24,d.z));
  color+=meteorLight(pooled)*vec3(.76,.58,.39)*smoothstep(.4,2.,distanceSea);
@@ -316,5 +336,14 @@ void main(){
  vec4 vol=texture2D(cloudMap,vUv);
  if(h>11999.9&&dot(ro,d)>0.)vol*=0.;
  col=col*(1.-vol.a)+vol.rgb;
+ if(pilotInfo.x>.001){
+   vec4 ink=texture2D(pilotColor,vUv);
+   float z=texture2D(pilotDepth,vUv).r;
+   float eyeDepth=pilotInfo.y/(1.-z*(1.-pilotInfo.y/pilotInfo.z));
+   float subject=z>=.9999999?pilotInfo.w:eyeDepth*length(vec3((vUv*2.-1.)*fov,-1.));
+   float visibility=pilotInfo.x*smoothstep(-.015,.012,depth-subject);
+   if(waterFactor>.9 && d.y<-.00001)visibility*=smoothstep(-.025,.012,dist-subject);
+   col+=visibility*(ink.rgb-col*ink.a);
+ }
  gl_FragColor=vec4(max(col,vec3(0.)),1.);
 }

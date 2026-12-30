@@ -1,5 +1,5 @@
 import type { CSSProperties,ReactNode } from 'react'
-export type Glyph = 'sound'|'quiet'|'settings'|'map'|'close'|'enter'|'photo'|'book'|'heaven'|'lamp'|'play'|'stop'|'star'|'back'|'sun'|'restart'|'bell'|'flower'|'full'|'small'|'lens'|'save'|'arrow'|'home'|'check'|'compass'|'next'|'eye'
+export type Glyph = 'sound'|'quiet'|'settings'|'map'|'close'|'enter'|'photo'|'book'|'heaven'|'lamp'|'play'|'stop'|'star'|'back'|'sun'|'restart'|'bell'|'flower'|'full'|'small'|'lens'|'save'|'arrow'|'home'|'check'|'compass'|'next'|'eye'|'eyeOff'|'wings'|'portrait'|'grid'
 const paths:Record<Glyph,ReactNode>={
   sound:<><path d="M3 10h4l5-4v12l-5-4H3Z" fill="currentColor" strokeWidth=".8"/><path d="M15.2 8.55c1.8 2.2 1.8 4.7 0 7M18.3 5.5c3.7 4.2 3.7 8.8 0 13"/></>,
   quiet:<><path d="M3 10h4l5-4v12l-5-4H3Z" fill="currentColor" strokeWidth=".8"/><path d="m16 10 5 5m0-5-5 5"/></>,
@@ -28,6 +28,10 @@ const paths:Record<Glyph,ReactNode>={
   home:<path d="M2 11 12 3l10 8m-17-2v12h14V9m-9 12v-7h4v7"/>,
   check:<path d="m4 12 5 5L20 6" strokeWidth="2"/>,
   next:<path d="m8 5 7 7-7 7"/>,
+  wings:<><path d="M9.7 11.2C7.8 8.8 5 8 1.2 5.6c.4 3.4 2.4 6 5 6.6l-2.5.2c1.4 2.2 3.1 3.2 5.9 3.1m4.7-4.3c1.9-2.4 4.7-3.2 8.5-5.6-.4 3.4-2.4 6-5 6.6l2.5.2c-1.4 2.2-3.1 3.2-5.9 3.1"/><path d="m12 10.6 2.5 3.6L12 19l-2.5-4.8z"/><circle cx="12" cy="6" r="1.55"/></>,
+  portrait:<><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4"/><circle cx="12" cy="10" r="3.2"/><path d="M6.5 18c.9-5.5 10.1-5.5 11 0"/></>,
+  grid:<path d="M8.5 3v18m7-18v18M3 8.5h18m-18 7h18"/>,
+  eyeOff:<><path d="M3 3l18 18M9 5.65Q16 3.6 22 12q-1.4 2.2-3.4 4M5 8Q3 10 2 12q6.3 9.1 14.4 5.5M8.75 10.9A3.4 3.4 0 0 0 13 15.25"/></>,
   eye:<><path d="M2 12Q12-2 22 12 12 26 2 12Z"/><circle cx="12" cy="12" r="3.4"/></>
 }
 export function Icon({name,size=20,className='',style}:{name:Glyph,size?:number,className?:string,style?:CSSProperties}){

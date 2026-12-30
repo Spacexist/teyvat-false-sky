@@ -40,6 +40,7 @@ export function createLantern(low:boolean):Realm{
  t.finish()
  return {
    root:t.root,route,mirror:water.mirror,
+   ringOffsets:{3:[0,0,-7]}, // climb after clearing the bridge parapet
    update(view){
      const {time,reaction,eye,lowMotion}=view
      clock.value=lowMotion?time*.46:time

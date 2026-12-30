@@ -17,6 +17,8 @@ export interface Realm {
  update(view:RealmView):void
  resolve(p:Vector3):void
  route:Beat[]
+ /** Small local corrections to numbered race gates on tight bends. */
+ ringOffsets?:Partial<Record<number,XYZ>>
  origin?:Vector3
  mirror?:{height:number,apply:(map:Texture,viewProjection:Matrix4)=>void}
  dispose?():void

@@ -96,9 +96,9 @@ export class Finale extends Journey{
   }
   resetView(){if(!this.lens)this.seek(this.at)}
   emergency(){this.resetView()}
-  draw(){
+  draw(eye=this.cam.p){
     const t=this.at
-    this.root.position.copy(this.cam.p).negate()
+    this.root.position.copy(eye).negate()
     const boat=this.boat,{p,yaw,bank}=shipPose(t)
     if(boat){
       boat.root.position.copy(p)
@@ -106,7 +106,7 @@ export class Finale extends Journey{
       boat.root.visible=t>9.9
       if(boat.root.visible)boat.update(this.clock,this.cfg.calm?.3:1,smooth(11,20,t))
     }
-    this.parade.draw(t,this.clock,this.cam.p,p,this.cfg.calm)
+    this.parade.draw(t,this.clock,eye,p,this.cfg.calm)
   }
   private roam(dt:number,c:Controls){
     const {p,q}=this.cam

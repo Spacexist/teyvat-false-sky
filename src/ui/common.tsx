@@ -6,6 +6,13 @@ export type EProps={e:Engine}
 export function Orb({icon,hint,on,size=20}:{icon:Glyph;hint:string;on:()=>void;size?:number}){
   return <button className="orb" title={hint} aria-label={hint} onClick={on}><Icon name={icon} size={size}/></button>
 }
+export function ViewButton({e}:EProps){
+ const lens=!!e.game?.lens
+ const on=lens?e.chase.show:e.cfg.follow
+ const hint=lens?(on?'隐藏人物':'显示人物'):(on?'切到自由镜头':'跟随凌绡')
+ return <button className="orb view-button" onClick={()=>e.toggleView()} title={hint+' · X'}
+   aria-label={hint+' · X'} aria-pressed={on}><Icon name={on?'wings':'eye'} size={22}/></button>
+}
 export function AudioButton({e}:EProps){return <Orb icon={e.muted?'quiet':'sound'} hint={e.muted?'恢复声音 · V':'静音 · V'} on={()=>e.toggleSound()}/>}
 export function FullButton({e}:EProps){
   return <Orb icon={document.fullscreenElement?'small':'full'} hint={document.fullscreenElement?'退出全屏 · G':'全屏 · G'} on={()=>void e.fullscreen()}/>

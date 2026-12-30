@@ -59,6 +59,55 @@ kbd{white-space:nowrap}
 .shoot small{color:#c8d7ed;letter-spacing:.08em;grid-column:1/-1;font-size:12px;padding-top:5px}
 .thirds{position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(100% - 1px),#fff6 100%) 0 0/33.3333% 100%,linear-gradient(transparent calc(100% - 1px),#fff6 100%) 0 0/100% 33.3333%}
 .touch-flight{display:none}
+.view-button[aria-pressed=true]:not(:hover,:focus-visible){color:#ffe1a0;border-color:#ffda918f;background:#0b203f82}
+.camera-angle .slim{border:1px solid #ffde9f9c;border-radius:23px;background:#08183281;backdrop-filter:blur(9px);padding:7px 16px;letter-spacing:.07em}
+.camera-angle .slim:hover{background:#10294fd9;color:#ffe3af}
+.following .flight :is(.guide-bottom,.tour-caption,.final-caption){
+ bottom:max(4.65vh,env(safe-area-inset-bottom));gap:5px
+}
+.following .flight :is(.guide-bottom,.tour-caption):has(button){bottom:max(4vh,env(safe-area-inset-bottom))}
+.following .flight .caption{padding-block:.22em}
+.following .flight.survey .race-prompt{top:17%;bottom:auto;padding-block:10px}
+.following .flight.survey .race-prompt p{line-height:1.62}
+.following .flight.survey .race-done{bottom:5%}
+.following .flight:not(.survey) .guide-bottom .live-controls{gap:6px}
+@media(min-width:1101px){
+ .following .flight .guide-bottom:has(.caption):has(button){flex-direction:row;gap:16px}
+}
+@media(max-width:1100px){
+ .following .flight .shortcuts .instruction{display:none}
+ .following .guide-bottom,.following .tour-caption,.following .final-caption{max-width:51%}
+}
+@media(max-height:550px) and (orientation:landscape){
+ .following .flight .guide-bottom,.following .flight.survey .tour-caption,.following .flight .final-caption{bottom:2.5%;max-width:53%}
+ .following .flight .guide-bottom:has(.caption):has(button){flex-direction:row;gap:8px;max-width:65%;bottom:2.4%}
+ .following .flight .guide-bottom .caption{padding-inline:4px}
+ .following .flight.survey .race-prompt{top:19%;bottom:auto;padding:6px 8px}
+ .following .flight.survey .race-rule{display:none}
+ .following .flight .live-controls .slim,.following .flight .event-key{font-size:13px;padding:5px 12px}
+ .following .flight .caption{font-size:13px;line-height:1.35}
+ .flight .camera-angle .slim{padding:6px 12px}
+}
+@media(max-width:620px){
+ .following .flight .guide-bottom,.following .flight.survey .tour-caption,.following .flight .final-caption{bottom:9%;width:90%;max-width:95%}
+ .following .flight.survey .tour-caption{bottom:max(5.6%,env(safe-area-inset-bottom))}
+ .following .flight.survey .race-prompt{top:23%;bottom:auto}
+ .following .flight .live-controls .slim,.following .flight .event-key{font-size:14px;padding:6px 14px}
+ .flight .camera-angle .slim{padding:5px 9px;gap:5px}
+ .flight .camera-angle kbd{display:none}
+}
+@media(max-width:420px){
+ .flight .tools{gap:4px}
+ .flight .tools .orb{width:31px;height:31px}
+ .flight .chapter{letter-spacing:.03em;gap:3px}
+ .flight .camera-angle .slim>svg{display:none}
+ .flight .camera-angle .slim{padding-inline:7px}
+}
+@media(max-width:355px){
+ .flight .chapter>svg,.flight .camera-angle .slim>svg{display:none}
+ .flight .camera-angle .slim{padding-inline:8px}
+ .flight .tools{gap:3px;right:9px}
+}
 .contrast-ui .flight .chapter,.contrast-ui .flight .slim,.contrast-ui .flight .orb,.contrast-ui .caption,.contrast-ui .instruction,.contrast-ui .ask{background:#061124e8;color:white;opacity:1}
 .contrast-ui .flight .chapter,.contrast-ui .flight .slim,.contrast-ui .instruction{padding:7px 12px}
 .contrast-ui .flight .tools,.contrast-ui .shortcuts,.contrast-ui .hud-help{opacity:1}

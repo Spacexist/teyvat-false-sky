@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {CollisionCells} from './collision'
 import {V,up} from '../flight/world'
 
 export const pi=Math.PI,tau=2*pi,cos=Math.cos,sin=Math.sin
@@ -238,6 +239,7 @@ export class Desert extends Cut{
  material=finish(this.clock,this.power)
  walls:Dimensions[]=[]
  pillars:Dimensions[]=[]
+ private readonly masonry=new CollisionCells()
  constructor(public low:boolean){super()}
  flush(parent:T.Object3D=this.root,cast=true,receive=true){
    const mesh=new T.Mesh(this.geometry(),this.material)
@@ -246,12 +248,17 @@ export class Desert extends Cut{
    return mesh
  }
  wall(x:number,y:number,z:number,w:number,h:number,d:number){
-   this.walls.push([x-w*.5-.54,y-.54,z-d*.5-.54,x+w*.5+.54,y+h+.54,z+d*.5+.54])
+   const bounds:Dimensions=[x-w*.5-.54,y-.54,z-d*.5-.54,x+w*.5+.54,y+h+.54,z+d*.5+.54]
+   this.walls.push(bounds)
+   this.masonry.cover(...bounds)
  }
  cylinder(x:number,y:number,z:number,r:number,h:number,top=r){
    this.pillars.push([x,y-.55,z,r+.55,y+h+.55,top+.55])
+   const radius=Math.max(r,top)+.55
+   this.masonry.cover(x-radius,y-.55,z-radius,x+radius,y+h+.55,z+radius)
  }
  resolve(q:V){
+   if(!this.masonry.near(q))return
    for(const [x,y,z,X,Y,Z] of this.walls){
      if(q.x<=x||q.x>=X||q.z<=z||q.z>=Z||q.y<=y||q.y>=Y)continue
      const s=Math.min(q.x-x,X-q.x,q.z-z,Z-q.z,q.y-y,Y-q.y)

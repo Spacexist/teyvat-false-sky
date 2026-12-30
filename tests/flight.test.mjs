@@ -757,6 +757,117 @@ test('photo mode keeps gamepad movement separate from bridge choices and navigat
   assert.equal(g.lens, false)
 })
 
+function cameraHarness(t) {
+  const h = inputHarness(t, journey())
+  const {g, engine} = h
+  engine.toast = () => {}
+  engine.cfg = g.cfg
+  const old = memory.get(sim.prefsKey)
+  t.after(() => old === undefined ? memory.delete(sim.prefsKey) : memory.set(sim.prefsKey, old))
+  g.free()
+  h.frame()
+  return h
+}
+
+test('mouse wheel and a two-finger pinch set follow distance without changing FOV', t => {
+  const {engine, g, canvas, send} = cameraHarness(t)
+  const fov = g.cam.fov
+  send(canvas, 'wheel', {deltaY: 200})
+  assert.ok(engine.cfg.distance > 1.1)
+  const touch = (type, id, x) => send(canvas, type, {pointerId:id, pointerType:'touch', button:0, clientX:x, clientY:420})
+  touch('pointerdown', 1, 550)
+  touch('pointerdown', 2, 680)
+  touch('pointermove', 2, 810)
+  touch('pointerup', 1, 550)
+  assert.ok(engine.cfg.distance < 1)
+  near(engine.cfg.distance, safeStorage(sim.prefsKey).distance)
+  near(g.cam.fov, fov)
+})
+
+test('X changes follow preference in flight and only toggles visibility in a portrait', t => {
+  const {engine, key, frame, g} = cameraHarness(t)
+  key('KeyX')
+  for (let i=0;i<9;i++) frame(.14)
+  assert.equal(g.cfg.follow, false)
+  assert.equal(engine.chase.visible, false)
+  key('KeyX')
+  for (let i=0;i<9;i++) frame(.14)
+  assert.equal(engine.chase.visible, true)
+  const physical = g.cam.p.clone()
+  key('KeyP')
+  key('KeyR')
+  assert.ok(engine.chase.portrait && engine.chase.front)
+  assert.ok(g.cam.p.distanceTo(physical)>1.5)
+  key('KeyX')
+  assert.equal(engine.chase.visible, false)
+  assert.equal(safeStorage(sim.prefsKey).follow, true)
+  engine.save()
+  assert.deepEqual(safeStorage(savedKey).cam, physical.toArray())
+  key('Escape')
+  assert.ok(!g.lens && engine.chase.visible)
+  near(g.cam.p.distanceTo(physical), 0)
+})
+
+test('a held gamepad B toggles once, and right stick click poses the frozen character', t => {
+  const {engine, g, connect, frame} = cameraHarness(t)
+  const pad = connect()
+  const press = b => { pad.buttons[b].pressed = true; frame(); frame(); pad.buttons[b].pressed=false; frame() }
+  press(1)
+  assert.equal(g.cfg.follow,false)
+  press(1)
+  assert.equal(g.cfg.follow,true)
+  for(let i=0;i<9;i++)frame(.14)
+  press(2)
+  press(11)
+  assert.ok(g.lens && engine.chase.front)
+  press(1)
+  assert.ok(!engine.chase.visible && g.cfg.follow)
+  press(2)
+  assert.ok(!g.lens && engine.chase.visible)
+})
+
+test('a bridge choice held on a gamepad cannot immediately interrupt the return flight', t => {
+  const {g,connect,frame}=inputHarness(t)
+  const pad=connect()
+  pad.axes[0]=-.9
+  frame(.12)
+  pad.buttons[0].pressed=true
+  frame(.04)
+  pad.buttons[0].pressed=false
+  frame(.27)
+  assert.equal(g.choice,1)
+  assert.ok(g.story>443.1&&g.guided)
+  pad.axes[0]=0
+  frame()
+  pad.axes[0]=-.6
+  frame()
+  assert.equal(g.guided,false)
+})
+
+test('changing modes drops virtual inputs and photo gestures do not change gameplay', t => {
+  const {engine,g,key,frame}=cameraHarness(t)
+  engine.steer(1,.3)
+  engine.hold('Space',true)
+  key('KeyP')
+  const at=g.cam.p.clone()
+  key('KeyR')
+  key('KeyE')
+  assert.ok(engine.chase.holding)
+  key('KeyE')
+  assert.ok(!engine.chase.holding)
+  key('KeyR')
+  frame(.1)
+  near(at.distanceTo(g.cam.p),0)
+  engine.steer(-1,1)
+  key('KeyH')
+  frame(.1)
+  near(at.distanceTo(g.cam.p),0)
+  key('KeyP')
+  const before=g.cam.p.clone()
+  frame(.12)
+  near(before.distanceTo(g.cam.p),0)
+})
+
 test('context loss freezes the clock and saves the unlocked bridge before returning to pause', t => {
   const {g, engine, canvas, send, frame} = inputHarness(t)
   g.snap(-1)

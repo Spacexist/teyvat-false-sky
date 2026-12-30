@@ -1,7 +1,7 @@
 import {useState,type PointerEvent} from 'react'
 import {clamp,places} from '../flight/world'
 import type {Journey} from '../flight/journey'
-import {type EProps,Orb,AudioButton,Slim,Slider,Jewel,seconds} from './common'
+import {type EProps,Orb,AudioButton,ViewButton,Slim,Slider,Jewel,seconds} from './common'
 import {TourOverlay,FinalOverlay} from './survey'
 import {Icon,Compass,Divider} from './glyphs'
 type Props=EProps&{j:Journey}
@@ -36,19 +36,24 @@ function CameraMode({e,j}:Props){
  const [grid,toggle]=useState(false)
  return <div className="photo-mode">
    {grid&&<div className="thirds"/>}
-   <div className="chapter"><Icon name="photo" size={24}/><span>摄影</span></div>
+   {e.chase.portrait?<div className="chapter camera-angle">
+     <Slim k="R" icon="portrait" on={()=>e.portrait()}>{e.chase.front?'原始构图':'正面人像'}</Slim>
+     <Slim k="E" icon="star" on={()=>e.starPose()}>{e.chase.holding?'收手':'托星'}</Slim>
+   </div>:<div className="chapter"><Icon name="photo" size={24}/><span>摄影</span></div>}
    <div className="tools">
-    <Orb hint={grid?'隐藏参考线':'显示参考线'} icon="eye" on={()=>toggle(!grid)}/>
+    {e.chase.portrait&&<ViewButton e={e}/>}
+    <Orb hint={grid?'隐藏参考线':'显示参考线'} icon="grid" on={()=>toggle(!grid)}/>
+    <Orb hint="隐藏界面 · H" icon="eyeOff" on={()=>e.toggleHUD()}/>
     <Orb hint="退出摄影 · P" icon="close" on={()=>e.photo()}/>
    </div>
    <div className="shoot center-tray">
     <div className="adjust">
-     <Slider label="视野" min={24} max={91} step={1} val={j.cam.fov} unit={Math.round(j.cam.fov)+'°'} on={n=>{j.cam.fov=n;e.callback()}}/>
+     <Slider label="视野" min={24} max={107} step={1} val={j.cam.fov} unit={Math.round(j.cam.fov)+'°'} on={n=>{j.cam.fov=n;e.callback()}}/>
      <Slider label="曝光" min={.3} max={2.5} val={j.exposure} unit={j.exposure.toFixed(2)} on={n=>{j.exposure=n;e.callback()}}/>
     </div>
     <div className="shoot-actions"><Slim icon="save" on={()=>void e.captureImage()} disabled={e.capture}>保存照片</Slim>
       <Jewel icon="photo" on={()=>void e.captureImage(true)} disabled={e.capture}>{e.capture?'冲印中':'4K 导出'}</Jewel></div>
-    <small>拖动取景　滚轮缩放　WASD 平移　H 隐藏界面</small>
+    <small>{e.chase.portrait&&e.chase.show?'拖动环绕人物　X 隐藏人物':'拖动取景'}　滚轮缩放　WASD 移动　H 隐藏界面</small>
    </div>
  </div>
 }
@@ -86,7 +91,7 @@ export function TouchControls({e}:EProps){
  </div>
 }
 export function Flight({e,j}:Props){
- if(e.hidden)return <button className="unhide" aria-label="显示界面" onClick={()=>{e.hidden=false;e.callback()}}><Icon name="eye"/></button>
+ if(e.hidden)return <button className="unhide" aria-label="显示界面" onClick={()=>e.toggleHUD()}><Icon name="eye"/></button>
  if(j.lens)return <div className="flight"><CameraMode e={e} j={j}/><TouchControls e={e}/></div>
  if(e.finale)return <FinalOverlay e={e} touch={<TouchControls e={e}/>}/>
  if(e.excursion)return <TourOverlay e={e} x={e.excursion} pin={<CompassPin j={j} e={e}/>} touch={<TouchControls e={e}/>}/>
@@ -103,7 +108,7 @@ export function Flight({e,j}:Props){
    </button>
    <nav className="tools">
      <AudioButton e={e}/><Orb hint="航图 · M" icon="map" on={()=>e.open('map')}/>
-     <Orb hint="摄影 · P" icon="photo" on={()=>e.photo()}/><Orb hint="暂停 · Esc" icon="stop" on={()=>e.open('pause')}/>
+     <ViewButton e={e}/><Orb hint="摄影 · P" icon="photo" on={()=>e.photo()}/><Orb hint="暂停 · Esc" icon="stop" on={()=>e.open('pause')}/>
    </nav>
    <CompassPin e={e} j={j}/>
    {j.waiting?<Crossroads e={e} j={j}/>:finished?<Return e={e} j={j}/>:<>
@@ -116,11 +121,11 @@ export function Flight({e,j}:Props){
      </div>
      {!j.cityView&&<div className="shortcuts">
        <Slim k="F" on={()=>j.toggleGuide()}>{j.guided||j.navigating?'悬停':'跟随金光'}</Slim>
-       {e.helpOn&&<span className="instruction">{j.guided?<><kbd>Shift</kbd>加速　拖动环视</>:<><kbd>WASD</kbd>飞行　<kbd>R</kbd>对准</>}</span>}
+       {e.helpOn&&<span className="instruction">{j.guided?<><kbd>WASD</kbd>接管　拖动环视</>:<><kbd>Shift</kbd>加速　<kbd>R</kbd>对准</>}</span>}
      </div>}
      <div className="hud-help">
        <Slim k="K" on={()=>e.open('keys')}>操作</Slim>
-       <Slim k="H" on={()=>{e.hidden=true;e.callback()}}>隐藏</Slim>
+       <Slim k="H" on={()=>e.toggleHUD()}>隐藏</Slim>
      </div>
      {!j.cityView&&<TouchControls e={e}/>}
    </>}

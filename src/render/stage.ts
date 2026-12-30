@@ -15,6 +15,8 @@ import {blur,tone,vertex,starlight} from './look'
 import {orbitalBridge} from './orbit'
 import {regions,type Place} from '../odyssey/chart'
 import type {Realm} from '../odyssey/types'
+import type {Chase} from '../flight/chase'
+import {Portrait,pilotLayer} from './portrait'
 
 export interface Visit {
   id:Place;realm:Realm; time:number; step:number; reaction:number; found:boolean
@@ -50,6 +52,7 @@ export function graphics(canvas:HTMLCanvasElement){
 export class Stage{
  readonly scene=new T.Scene()
  readonly camera=new T.PerspectiveCamera(54,1,.03,800000)
+ readonly portrait:Portrait
  private mirror=new T.PerspectiveCamera()
  readonly r:T.WebGLRenderer
  readonly beach:ReturnType<typeof createTide>
@@ -111,7 +114,9 @@ export class Stage{
   const hdr=this.supportedHDR=!!r.extensions.get('EXT_color_buffer_float')
   this.targets=[target(hdr,true),target(hdr,true),target(hdr),target(hdr),target(hdr),target(hdr)]
   const [main,ref,cloud,glow,a,b]=this.targets
-  this.u=uni({densityTex:this.noise,geometryMap:main.texture,depthMap:main.depthTexture,cloudMap:cloud.texture,mirrorMap:ref.texture,
+  this.portrait=new Portrait(low,hdr)
+  this.scene.add(this.portrait.root)
+  this.u=uni({...this.portrait.uniforms,densityTex:this.noise,geometryMap:main.texture,depthMap:main.depthTexture,cloudMap:cloud.texture,mirrorMap:ref.texture,
     axes:new T.Matrix3(),fov:new T.Vector2(),px:new T.Vector2(),limits:new T.Vector2(),ro:new V(),localEye:new V(),solar:new V(.68,.02,-.74).normalize(),clock:0,night:0,h:0,portal:0,gatePos:new V(),gateInv:new T.Matrix3(),lightDir:new V(),steps:48,detail:2,reflectedVP:new T.Matrix4(),reflection:0,
     justTouched:0,touchAge:100,touchAt:new T.Vector2(),mStart:new V(),mBend:new V(),mHead:new V(),mIn:0,mOut:0,mStrength:0,mRound:0,nightOutside:0,sDark:0,twinkle:0,shutter:0,skyAnchor:new V(),encore:-1,realmId:0,realmBlend:0,realmInv:new T.Matrix3(),response:-1})
   this.computeCloud=quad(shared+cloudFS,this.u)
@@ -128,6 +133,8 @@ export class Stage{
   this.scene.add(this.beach.root,this.island.root,this.skyDoor.root,this.town.root,this.sun,this.hemi,this.rim,this.sun.target,this.rim.target,this.orbital,this.fx,this.dust)
   this.scene.fog=this.sceneFog
   this.camera.layers.enable(2)
+  this.sun.shadow.camera.layers.enable(2)
+  this.sun.shadow.camera.layers.enable(pilotLayer)
   this.sun.castShadow=!low
   this.sun.shadow.mapSize.setScalar(cfg.tier==='film'?3072:1536)
   this.sun.shadow.bias=-.00026
@@ -255,7 +262,7 @@ export class Stage{
    visit.realm.update({time:visit.time,dt:visit.step,eye,night:s.night,reaction:visit.reaction,found:visit.found,lowMotion:s.lowMotion})
    return eye
  }
- render(s:ViewState,cfg:Settings,size?:[number,number],visit?:Visit){
+ render(s:ViewState,cfg:Settings,size?:[number,number],visit?:Visit,chase?:Chase){
   this.size(cfg,size); this.frameId++
   const {r,camera:cam,u,scene}=this
   // Restoration can reset the alpha used by the background compositor.
@@ -311,11 +318,12 @@ export class Stage{
   u.mOut.value=.77
   u.mStrength.value=s.intensity*(1-smooth(5000,11865,H))
   if(visit)u.mStrength.value=0
+  this.portrait.pose(chase,p,this.sun,this.rim,this.hemi)
   const [world,mirror,cloud,comp,a,b]=this.targets
   const specular=visit?.realm.mirror
   if(specular&&visit&&regional){
     const c=this.mirror
-    c.copy(cam);c.layers.set(0)
+    c.copy(cam);c.layers.set(0);c.layers.enable(pilotLayer)
     const normal=regions[visit.id].frame.up
     const distance=regional.y-specular.height
     c.position.copy(normal).multiplyScalar(-distance*2)
@@ -341,20 +349,25 @@ export class Stage{
   r.setRenderTarget(world);r.clear();r.render(scene,cam)
   u.reflection.value=0
   if(home.length()<180 && home.y>0){
-    const c=this.mirror;c.copy(cam)
+    const c=this.mirror;c.copy(cam);c.layers.enable(pilotLayer)
     c.position.set(0,-home.y*2,0)
     const dir=cam.getWorldDirection(new V());dir.y*=-1
     c.up.set(0,1,0).applyQuaternion(q);c.up.y*=-1
     c.lookAt(dir.add(c.position));c.updateMatrixWorld()
     u.reflectedVP.value.multiplyMatrices(c.projectionMatrix,c.matrixWorldInverse)
     this.plane.constant=home.y-.012
-    r.clippingPlanes=[this.plane]
-    r.shadowMap.autoUpdate=false
-    r.setRenderTarget(mirror);r.clear();r.render(scene,c)
-    r.shadowMap.autoUpdate=true;r.clippingPlanes=[]
+    const clipping=r.clippingPlanes,shadows=r.shadowMap.autoUpdate
+    try{
+      r.clippingPlanes=[this.plane]
+      r.shadowMap.autoUpdate=false
+      r.setRenderTarget(mirror);r.clear();r.render(scene,c)
+    }finally{
+      r.shadowMap.autoUpdate=shadows;r.clippingPlanes=clipping
+    }
     u.reflection.value=1
   }
   this.draw(this.computeCloud,cloud)
+  this.portrait.draw(r,cam,cfg.tier,this.w,this.rows)
   this.draw(this.background,comp)
   const U=this.spread.uniforms
   U.source.value=comp.texture;U.cutoff.value=1.18;U.dir.value.set(1.15/a.width,0)
@@ -371,12 +384,18 @@ export class Stage{
  }
  dispose(){
    const values=new Set<any>()
+   const collect=(v:unknown)=>{if(v instanceof T.Texture&&!v.isRenderTargetTexture)values.add(v)}
    this.scene.traverse(o=>{if('geometry'in o)values.add(o.geometry)
+     if(o instanceof T.InstancedMesh)values.add(o)
      if('material'in o){for(const mat of Array.isArray(o.material)?o.material:[o.material]){
-       values.add(mat);for(const texture of Object.values(mat as object))if(texture instanceof T.Texture)values.add(texture)
+       if(values.has(mat))continue
+       values.add(mat)
+       for(const texture of Object.values(mat as object))collect(texture)
+       if(mat instanceof T.ShaderMaterial)for(const {value} of Object.values(mat.uniforms))collect(value)
      }}
    })
    for(const item of [...values,this.screen.geometry,this.noise,this.computeCloud,this.background,this.spread,this.output,...this.targets])item?.dispose?.()
+   this.portrait.dispose()
    this.sun.shadow.dispose()
    this.r.dispose()
  }

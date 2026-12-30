@@ -1,5 +1,5 @@
 import type {ReactNode,CSSProperties} from 'react'
-import {type EProps,Slim,Jewel,Orb,AudioButton} from './common'
+import {type EProps,Slim,Jewel,Orb,AudioButton,ViewButton} from './common'
 import {Compass,Icon} from './glyphs'
 import {type Place,stops} from '../odyssey/chart'
 import {available,sites} from '../odyssey/archive'
@@ -97,7 +97,7 @@ function VisitUI({e,x}:Props){
    {!x.shown&&<div className="hud-help">
      {x.canAct&&e.ledger.complete&&x.ready?<Slim icon="star" on={()=>void e.encore()}>第七道回声</Slim>:x.canAct?<Slim icon="restart" on={()=>x.again()}>重游</Slim>:null}
      <Slim k="J" on={()=>e.open('atlas')}>巡游图</Slim>
-     <Slim k="H" on={()=>{e.hidden=true;e.callback()}}>隐藏</Slim>
+     <Slim k="H" on={()=>e.toggleHUD()}>隐藏</Slim>
    </div>}
  </>
 }
@@ -107,7 +107,7 @@ export function FinalOverlay({e,touch}:{e:EProps['e'];touch:ReactNode}){
  return <div className={'flight festival'+(idle?' inactive':'')} onPointerMove={()=>e.wake()}>
    <button className="chapter" title="六境巡游 · J" onClick={()=>e.open('atlas')}><Compass size={42}/><span>第七道回声</span></button>
    <nav className="tools"><AudioButton e={e}/><Orb icon="heaven" hint="六境巡游 · J" on={()=>e.open('atlas')}/>
-     <Orb icon="photo" hint="摄影 · P" on={()=>e.photo()}/><Orb icon="stop" hint="暂停 · Esc" on={()=>e.open('pause')}/>
+     <ViewButton e={e}/><Orb icon="photo" hint="摄影 · P" on={()=>e.photo()}/><Orb icon="stop" hint="暂停 · Esc" on={()=>e.open('pause')}/>
    </nav>
    {j.finished&&j.guided?<section className="ending center-tray">
      <h2>第七道回声</h2>
@@ -123,7 +123,7 @@ export function FinalOverlay({e,touch}:{e:EProps['e'];touch:ReactNode}){
        <Slim k="F" on={()=>j.toggleGuide()}>{j.guided?'悬停':'回到船边'}</Slim>
        <Slim k="E" on={()=>j.act()}>{j.finished?'再次出航':'下一幕'}</Slim>
      </div>
-     <div className="hud-help"><Slim k="J" on={()=>e.open('atlas')}>巡游图</Slim><Slim k="H" on={()=>{e.hidden=true;e.callback()}}>隐藏</Slim></div>
+     <div className="hud-help"><Slim k="J" on={()=>e.open('atlas')}>巡游图</Slim><Slim k="H" on={()=>e.toggleHUD()}>隐藏</Slim></div>
      {touch}
    </>}
  </div>
@@ -141,7 +141,7 @@ export function TourOverlay({e,x,pin,touch}:Props&{pin:ReactNode;touch:ReactNode
  return <div className={'flight survey'+(quiet?' inactive':'')} style={paint(x.id)} onPointerMove={()=>e.wake()}>
    <button className="chapter" title="六境巡游 · J" onClick={()=>e.open('atlas')}><Compass size={42}/><span>{x.title}<small>{x.entry.num}</small></span></button>
    <nav className="tools"><AudioButton e={e}/><Orb icon="heaven" hint="六境巡游 · J" on={()=>e.open('atlas')}/>
-     <Orb icon="photo" hint="摄影 · P" on={()=>e.photo()}/><Orb icon="stop" hint="暂停 · Esc" on={()=>e.open('pause')}/>
+     <ViewButton e={e}/><Orb icon="photo" hint="摄影 · P" on={()=>e.photo()}/><Orb icon="stop" hint="暂停 · Esc" on={()=>e.open('pause')}/>
    </nav>
    {(!x.trial?.done&&!x.nearEnd||x.trial&&!x.trial.done)&&pin}
    {x.trial?<Challenge e={e} x={x}/>:<VisitUI e={e} x={x}/>}

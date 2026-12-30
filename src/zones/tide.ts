@@ -258,7 +258,7 @@ function makeSteps(parent:T.Group,low:boolean,stone:T.MeshStandardMaterial,leaf:
   column(-3.45,-10.62,.84,.218)
   column(-1.84,-11.75,.597,.202)
   column(-11.24,-7.13,4.8,.39)
-  const back=[[-10.4,5.1,4.87],[-7.21,5.1,4.87],[-3.89,5.1,2.18],[-.7,5.1,1.78],
+  const back=[[-10.4,5.1,4.87],[-7.21,5.1,4.87],[-3.89,5.1,2.18],[-2.16,5.1,.83],
     [2.4,5.1,4.87],[4.95,5.1,4.87]]
   for(const [x,z,h] of back)column(x,z,h,.283)
   for(let k=0;k<2;k++) {

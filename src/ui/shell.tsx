@@ -1,4 +1,5 @@
 import {useRef,useEffect,useState} from 'react'
+import {nearestView,furthestView} from '../flight/chase'
 import {places,type Settings,type Tier} from '../flight/world'
 import type {Panel} from '../flight/engine'
 import {type Trip,loadHistory} from '../flight/journey'
@@ -64,12 +65,12 @@ function Atlas({e}:EProps){
 }
 
 const tutorials=[
- [['拖动','转动视角','右摇杆'],['滚轮','调整视野',''],['W A S D','接管飞行','左摇杆'],['空格 / C','上升 / 下降','右 / 左肩键'],['Shift / Q','加速 / 慢行','右扳机加速'],['F','悬停 / 跟随金光','Y'],['R','对准目标，长按复位','按右摇杆'],['E','互动 / 锁定轨道','A'],['A / D','桥头选择去向','左摇杆']],
- [['Esc','暂停 / 返回','菜单键'],['M','航图',''],['O','远眺整颗星球',''],['B','在城中观察星仪',''],['P','进入 / 退出摄影','X'],['Enter','保存照片',''],['H','隐藏 / 显示界面',''],['V / G','静音 / 全屏',''],['K','操作指南','']]
+ [['拖动','环视','右摇杆'],['滚轮','远近 / 视野',''],['W A S D','接管飞行','左摇杆'],['空格 / C','上升 / 下降','右 / 左肩键'],['Shift / Q','加速 / 慢行','右扳机加速'],['F','悬停 / 跟随金光','Y'],['R','对准目标，长按复位','按右摇杆'],['E','互动 / 锁定轨道','A'],['A / D','桥头选择去向','左摇杆'],['X','人物 / 自由镜头','B']],
+ [['Esc','暂停 / 返回','菜单键'],['M','航图',''],['O','远眺整颗星球',''],['B','在城中观察星仪',''],['P','进入 / 退出摄影','X'],['R','摄影时切正面','按右摇杆'],['Enter','保存照片',''],['H','隐藏 / 显示界面',''],['V / G','静音 / 全屏',''],['K','操作指南','']]
 ]
 function Guide(){
  return <>
-   <p className="intro">循着金光起飞，途中随时可以停下来。到了折星桥，拖动铜柄为星灯换轨。</p>
+   <p className="intro">按 F 悬停，拖动环视凌绡。按 P 定格后，R 切换正面，E 托星，X 隐藏人物。</p>
    <div className="guide-grid">{tutorials.map((set,i)=><div key={i}>{set.map(([k,a,g])=><div key={k} className="bind"><kbd>{k}</kbd><span>{a}</span><small>{g}</small></div>)}</div>)}</div>
    <p className="help">J 打开六境巡游，选择「连游六境」可自动游览和互动。单独探访时按 E 直达，再按 E 唤醒风景。<br/>T 开始或退出星环竞速。触屏单指旋转视角，双指缩放，左下区域滑动控制飞行。</p>
  </>
@@ -90,8 +91,13 @@ function Options({e}:EProps){
      {bools.slice(1,3).map(([k,label])=><button key={k} className="control toggle" role="switch" aria-checked={c[k]} onClick={()=>e.update(k,!c[k])}><span>{label}</span><i/></button>)}
      <div className="device">{e.scene&&e.running?<>{e.scene.width} × {e.scene.height}　{e.fps>0?e.fps+' FPS　':''}{e.scene.hasCompute?'WebGPU 云场':'本地云场'}<br/></>:null}{hardware||'WebGL 2 未就绪'}</div>
    </>:tab===1?<>
+     <div className="control"><span>视角</span><div className="segments">
+       <button aria-pressed={c.follow} onClick={()=>e.update('follow',true)}>跟随凌绡</button>
+       <button aria-pressed={!c.follow} onClick={()=>e.update('follow',false)}>自由镜头</button>
+     </div></div>
+     {c.follow&&<Slider label="跟随距离" min={nearestView} max={furthestView} val={c.distance} on={n=>e.update('distance',n)}/>}
      <div className="control"><span>巡航速度</span><div className="segments">{[.6,1,2,4].map(n=><button aria-pressed={c.speed===n} key={n} onClick={()=>e.update('speed',n)}>{n}×</button>)}</div></div>
-     <p className="explain">不影响折星桥的停留计时和海边的星轨回放。</p>
+     <p className="explain">按 X 切换视角。过桥、观察星仪时自动切到近景。</p>
      <Slider label="视角灵敏度" val={c.sensitivity} min={.25} max={2.5} step={.05} on={n=>e.update('sensitivity',n)}/>
      {bools.filter((_,i)=>i===0||i===3).map(([k,label])=><button key={k} className="control toggle" role="switch" aria-checked={c[k]} onClick={()=>e.update(k,!c[k])}><span>{label}</span><i/></button>)}
    </>:<>
@@ -107,9 +113,9 @@ function Pause({e}:EProps){
  const j=e.game!
  return <>
    <div className="pause-place"><Icon name="compass" size={20}/>{e.placeName} · {e.excursion?.trial?'星环竞速':j.guided?'循光巡航':'自由飞行'}</div>
-   <Jewel on={()=>void e.close()} icon="play">继续飞行</Jewel>
+   <Jewel on={()=>void e.close()} icon="play">{j.lens?'继续摄影':'继续飞行'}</Jewel>
    <div className="pause-menu">
-     <Slim icon="map" on={()=>e.open('map')}>航图</Slim><Slim icon="photo" on={()=>e.photo()}>摄影</Slim>
+     <Slim icon="map" on={()=>e.open('map')}>航图</Slim><Slim icon="photo" on={()=>e.photo()}>{j.lens?'退出摄影':'摄影'}</Slim>
      <Slim icon="heaven" on={()=>e.open('atlas')}>六境巡游</Slim>
      {e.excursion||e.finale?<Slim icon="back" on={()=>void e.start('main')}>返回主线</Slim>:<Slim icon="compass" on={()=>void e.fullscreen()}>{document.fullscreenElement?'退出全屏':'全屏'}</Slim>}
      <Slim icon="book" on={()=>e.open('keys')}>操作指南</Slim><Slim icon="settings" on={()=>e.open('settings')}>设置</Slim>

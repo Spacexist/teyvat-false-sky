@@ -103,8 +103,11 @@ export function route(branch:number):Key[]{
     a(592,[-1994,885,-9495],[141,40,0],57,3),
     a(605,[-122,161,-1380],[-4,12,-5],57),
     a(612,[40,33,-97],[-5,3,-9],54),
-    a(618,[14,8,7],[-6,3,-11],53),
-    a(624,[1.32,1.63,1],[-3,13,-100],54),
+    // Approach the open side of the colonnade so the trailing camera can
+    // descend through the same central gap as the pilot, even at long zoom.
+    a(618,[6.6,8.1,-9.3],[-5.5,2.5,-19.5],53),
+    a(621.5,[.21,3.04,-4.8],[0,7,-73],54),
+    a(624,[.16,1.63,-.32],[-3,13,-100],54),
     key(628,initial()),
     key(636,initial())
   ]

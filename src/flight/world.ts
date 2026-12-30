@@ -65,8 +65,27 @@ export const places = [
 export const markers=[0,45,193,237,278,383,427,512]
 export const when={open:241,cross:245.5,gateOut:251,wide:323,hero:410,approach:430,arrive:439,wait:443,exit:445,send:452,home:512,gateIn:535,end:628}
 export type Tier='film'|'high'|'light'
-export interface Settings {tier:Tier; volume:number;music:number;speed:number;sensitivity:number;calm:boolean; hints:boolean; contrast:boolean;invert:boolean; hud:boolean;resolution:number}
-export const defaults:Settings={tier:'film',volume:0.62,music:0.56,speed:1,sensitivity:1,calm:false,hints:true,contrast:false,invert:false,hud:true,resolution:1}
+export interface Settings {tier:Tier; volume:number;music:number;speed:number;sensitivity:number;calm:boolean; hints:boolean; contrast:boolean;invert:boolean; hud:boolean;resolution:number;follow:boolean;distance:number}
+export const defaults:Settings={tier:'film',volume:0.62,music:0.56,speed:1,sensitivity:1,calm:false,hints:true,contrast:false,invert:false,hud:true,resolution:1,follow:true,distance:1}
+
+// Keep the horizon steady even after taking over a banked or nearly vertical shot.
+export function upright(q:Q,top:V){
+  const forward=north.clone().applyQuaternion(q)
+  const vertical=clamp(forward.dot(top),-1,1)
+  forward.addScaledVector(top,-vertical)
+  if(forward.lengthSq()<1e-8)forward.crossVectors(top,right.clone().applyQuaternion(q))
+  return look(new V(),forward.normalize(),top)
+    .multiply(new Q().setFromAxisAngle(right,clamp(Math.asin(vertical),-1.508,1.508)))
+    .normalize()
+}
+
+export function orbit(q:Q,top:V,yaw:number,pitch:number){
+  const base=upright(q,top)
+  const elevation=Math.asin(clamp(north.clone().applyQuaternion(base).dot(top),-1,1))
+  return base.premultiply(new Q().setFromAxisAngle(top,yaw))
+    .multiply(new Q().setFromAxisAngle(right,clamp(elevation+pitch,-1.508,1.508)-elevation))
+    .normalize()
+}
 
 export function meteor(delay:number,choice:number,t:number){
   // Project an angular trajectory into the real spherical shell once, not screen coordinates.

@@ -23,7 +23,7 @@ function App(){
     document.addEventListener('click',listener)
     return ()=>document.removeEventListener('click',listener)
   },[])
-  return <main className={[(e?.cfg.contrast?'contrast-ui':''),(e?.cfg.calm?'still':''),e?.running?'ingame':'menu'].join(' ')}>
+  return <main className={[(e?.cfg.contrast?'contrast-ui':''),(e?.cfg.calm?'still':''),e?.running?'ingame':'menu',e?.chase.visible&&!e.game?.lens?'following':''].join(' ')}>
     <canvas ref={canvas} aria-label="虚假之天，三维飞行画面" className="viewport" />
     {e&&<>
       {!e.running&&<Title e={e}/>}

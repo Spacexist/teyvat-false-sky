@@ -4,6 +4,7 @@ import { Instrument } from '../render/instrument'
 import { buildVolume } from '../render/volume'
 import { Journey, type Controls, savedKey, prefsKey, safeStorage, persist,stationary,loadHistory } from './journey'
 import { Soundstage } from './sound'
+import { Chase,nearestView,furthestView } from './chase'
 import { places,clamp,defaults, type Tier, type Settings, smooth } from './world'
 import { Atlas,Ledger,available,sites,excursionKey,currentKey,isPlace } from '../odyssey/archive'
 import { type Place,closestStop,regions } from '../odyssey/chart'
@@ -18,7 +19,8 @@ function resolveSettings(raw:Partial<Settings>,weak:boolean):Settings {
   const s={...defaults,tier:weak?'light' as Tier:'film' as Tier}
   if(!raw)return s
   if(['film','high','light'].includes(String(raw.tier)))s.tier=raw.tier!
-  for(const key of ['calm','hints','contrast','invert','hud'] as const)if(typeof raw[key]==='boolean')s[key]=raw[key]!
+  if(Number.isFinite(raw.distance))s.distance=clamp(raw.distance!,nearestView,furthestView)
+  for(const key of ['calm','hints','contrast','invert','hud','follow'] as const)if(typeof raw[key]==='boolean')s[key]=raw[key]!
   for(const key of ['speed','volume','music','sensitivity','resolution'] as const)if(Number.isFinite(raw[key]))s[key]=clamp(raw[key]!,key==='music'||key==='volume'?0:.25,key==='speed'?5:key==='sensitivity'?2.5:key==='resolution'?1.35:1)
   return s
 }
@@ -29,6 +31,7 @@ export class Engine {
   scene:Stage|null=null
   instrument:Instrument|null=null
   sound=new Soundstage()
+  chase=new Chase()
   atlas:Atlas|null=null
   ledger=new Ledger()
   recent=safeStorage(excursionKey)
@@ -59,6 +62,7 @@ export class Engine {
   private held=new Set<string>()
   private analog={...stationary}
   private prevButtons:boolean[]=[]
+  private waitForNeutral=false
   private drag:{x:number,y:number,t:number,id:number,turn:boolean,dist:number}|null=null
   private resetTime=0
   private startedAt=0
@@ -183,6 +187,7 @@ export class Engine {
     if(finalTime!==undefined)this.finale?.seek(finalTime)
     else if(restoreArea&&this.recent)this.game.restore(this.recent)
     else if(this.saved&&this.running)this.game.restore(this.saved)
+    this.chase.reset(this.game,this.aspect)
     this.progress=79;this.callback()
     await raf()
     this.render()
@@ -197,7 +202,9 @@ export class Engine {
     return false
    }finally{this.booting=false;this.callback()}
   }
+  private get aspect(){return innerWidth/Math.max(innerHeight,1)}
   private prepareFlight(){
+    if(this.game)this.chase.reset(this.game,this.aspect)
     this.sound.pause(false)
     this.linkUI(true);this.resetTime=0;this.backPanel=null
     this.running=true;this.hidden=false;this.panel=null;this.resetTimer()
@@ -284,18 +291,28 @@ export class Engine {
     if(this.game.lens)this.photo()
     this.linkUI(true)
     this.game.jump(i)
+    this.chase.reset(this.game,this.aspect)
     this.sound.pause(false)
     this.hidden=false;this.panel=null;this.render();this.resetTimer();this.save()
     this.callback()
   }
-  private linkUI(yes:boolean){this.idle=0;this.flashFrame=yes;this.held.clear();this.drop();this.analog={...stationary}}
+  private resetInput(){
+    this.drop();this.held.clear();this.resetTime=this.padReset=0
+    this.analog={...stationary}
+  }
+  private linkUI(yes:boolean){this.idle=0;this.flashFrame=yes;this.resetInput()}
+  toggleHUD(){
+    this.hidden=!this.hidden
+    if(this.hidden)this.resetInput()
+    this.callback()
+  }
   resetTimer(){this.last=performance.now();this.lastFpsTime=this.last;this.steps=0;this.idle=0}
   open(panel:Panel){
     if(this.booting||this.capture)return
     this.sound.cue('flip')
     if(panel!==null){
      this.backPanel=this.panel==='pause'?'pause':null
-     this.drop();this.held.clear();this.resetTime=0;this.padReset=0;this.analog={...stationary}
+     this.resetInput()
      this.save()
     }else this.resetTimer()
     this.panel=panel
@@ -335,13 +352,47 @@ export class Engine {
     this.sound.pause(!this.running||!!this.panel)
     this.callback()
   }
+  toggleView(){
+    if(this.game?.lens){
+      if(!this.chase.portrait)return
+      this.chase.show=!this.chase.show
+      this.callback()
+    }else{
+      this.update('follow',!this.cfg.follow)
+      if(this.running&&!this.panel){
+        const touch=window.matchMedia?.('(pointer:coarse)').matches
+        const caption=this.cfg.follow?(touch?'跟随凌绡 · 双指调节距离':'跟随凌绡 · 滚轮调整距离'):(touch?'自由镜头 · 点眼睛跟随凌绡':'自由镜头 · 按 X 跟随凌绡')
+        this.toast(caption,1700)
+      }
+    }
+    this.wake()
+  }
+  portrait(){
+    if(!this.game?.lens)return
+    this.chase.turnPortrait(this.game)
+    this.callback()
+  }
+  starPose(){
+    if(!this.game?.lens)return
+    this.chase.poseForPhoto()
+    this.callback()
+  }
+  private zoom(delta:number){
+    const g=this.game
+    if(!g)return
+    if(g.lens||!this.cfg.follow||g.waiting||g.cityView||this.excursion?.passage||this.finale?.guided){
+      g.zoom(delta)
+      return
+    }
+    this.update('distance',clamp(this.cfg.distance*Math.exp(delta*.00087),nearestView,furthestView))
+  }
   photo(){
    const j=this.game
    if(!j||!this.running)return
    this.panel=null
-   this.held.clear();this.drop()
+   this.resetInput()
    this.sound.pause(false)
-   j.photograph(!j.lens)
+   this.chase.photograph(j,this.aspect)
    this.hidden=false;this.resetTimer();this.callback()
   }
   async captureImage(uhd=false){
@@ -389,7 +440,10 @@ export class Engine {
     if(code==='Tab'||code==='Space'||code.startsWith('Arrow')||code==='Enter')e.preventDefault()
     this.idle=0
     if(code==='KeyP'){this.photo();return}
-    if(code==='KeyH'){this.hidden=!this.hidden;this.callback();return}
+    if(code==='KeyX'){this.toggleView();return}
+    if(j.lens&&code==='KeyR'){this.portrait();return}
+    if(j.lens&&code==='KeyE'){this.starPose();return}
+    if(code==='KeyH'){this.toggleHUD();return}
     if(code==='KeyM'||code==='Tab'){if(j.lens)this.photo();this.open('map');return}
     if(code==='KeyJ'){if(j.lens)this.photo();this.open('atlas');return}
     if(code==='KeyK'){this.open('keys');return}
@@ -442,7 +496,7 @@ export class Engine {
      if(this.touches.size>=2){
         const [a,b]=Array.from(this.touches.values())
         const distance=Math.hypot(a[0]-b[0],a[1]-b[1])
-        this.game.zoom((this.pinchLength-distance)*5)
+        this.zoom((this.pinchLength-distance)*5)
         this.pinchLength=distance
         return
      }
@@ -452,7 +506,7 @@ export class Engine {
    const dx=e.clientX-drag.x,dy=e.clientY-drag.y
    drag.dist+=Math.hypot(dx,dy);drag.x=e.clientX;drag.y=e.clientY
    if(drag.turn)this.game.rotate(-dx*120/Math.min(innerWidth,720))
-   else this.game.pan(dx,dy)
+   else this.chase.pan(this.game,dx,dy)
   }
   private release=(e:PointerEvent)=>{
    if(this.touches.size>=2){this.drop();return}
@@ -482,7 +536,7 @@ export class Engine {
   wake(){this.idle=0}
   steer(ahead:number,strafe:number){this.analog.ahead=ahead;this.analog.strafe=strafe;this.wake()}
   hold(code:string,down:boolean){if(down)this.held.add(code);else this.held.delete(code)}
-  private wheel=(e:WheelEvent)=>{if(this.game&&this.running&&!this.panel){e.preventDefault();this.game.zoom(e.deltaY)}}
+  private wheel=(e:WheelEvent)=>{if(this.game&&this.running&&!this.panel){e.preventDefault();this.zoom(e.deltaY)}}
   private visibility=()=>{if(document.hidden)this.blur();this.resetTimer()}
   private blur=()=>{this.drop();this.held.clear();this.resetTime=0;if(this.running&&!this.panel&&!this.booting&&!this.capture)this.open('pause')}
   private resized=()=>{this.flashFrame=true}
@@ -497,11 +551,16 @@ export class Engine {
      const dead=(v:number)=>Math.abs(v)>.15?v:0
      const buttons=pad.buttons.map(b=>b.pressed)
      const pressed=(i:number)=>buttons[i]&&!this.prevButtons[i]
-     c.ahead-=dead(pad.axes[1]||0);c.strafe+=dead(pad.axes[0]||0)
+     const dx=dead(pad.axes[0]||0),dy=dead(pad.axes[1]||0)
+     if(!dx&&!dy)this.waitForNeutral=false
+     if(!this.waitForNeutral||this.game?.waiting||this.game?.lens){
+       c.ahead-=dy;c.strafe+=dx
+     }
      c.turn+=dead(pad.axes[2]||0);c.pitch+=dead(pad.axes[3]||0)
      c.rise+=Number(!!buttons[5])-Number(!!buttons[4]);c.boost||=!!buttons[7]
      if(!this.game?.lens){
        if(this.game?.waiting){
+        this.waitForNeutral=!!(dx||dy)
         if(c.strafe>0)this.game.snap(-1)
         if(c.strafe<0)this.game.snap(1)
         c.strafe=c.ahead=c.rise=0
@@ -511,10 +570,13 @@ export class Engine {
        if(pressed(11)){this.game?.resetView();this.padReset=performance.now()}
        if(buttons[11]&&this.padReset>0&&performance.now()-this.padReset>1100){this.game?.emergency();this.padReset=0}
      }
+     if(pressed(1))this.toggleView()
+     if(this.game?.lens&&pressed(11))this.portrait()
+     if(this.game?.lens&&pressed(0))this.starPose()
      if(pressed(2))this.photo()
      if(pressed(9))this.open('pause')
      this.prevButtons=buttons
-    }else this.prevButtons=[]
+    }else{this.prevButtons=[];this.waitForNeutral=false}
     c.ahead+=this.analog.ahead;c.strafe+=this.analog.strafe
     return c
   }
@@ -537,8 +599,16 @@ export class Engine {
     const g=this.game,c=this.controls()
     if(this.panel)return
     if(this.resetTime>0&&time-this.resetTime>1100){g.emergency();this.resetTime=0}
-    const count=clamp(Math.ceil(delta*60),1,29)
-    for(let i=0;i<count;i++)g.tick(delta/count,c)
+    // A long frame must not translate one short press into half a second
+    // of pilot input. Guided playback retains its original timing.
+    const manual=g.lens||!this.excursion?.trial&&(!g.guided&&!g.navigating||c.ahead||c.strafe||c.rise)
+    const elapsed=this.cfg.follow&&manual?Math.min(.15,delta):delta
+    const count=clamp(Math.ceil(elapsed*60),1,29)
+    const dt=elapsed/count
+    for(let i=0;i<count&&dt>0;i++){
+      if(!this.chase.moveLens(g,c,dt))g.tick(dt,c)
+      this.chase.step(g,c,dt,this.aspect)
+    }
     const transfer=this.excursion?.passage
     if(transfer?.complete){
       if(transfer.to==='home'){
@@ -558,13 +628,17 @@ export class Engine {
   private render(size?:[number,number]){
     if(!this.scene||!this.game||this.blocked)return
     const g=this.game,s=this.scene
-    this.instrument?.update(g.clock,g.cam.p,g.trail,g.cityView)
+    const frame=g.view
+    const aspect=size?size[0]/size[1]:this.aspect
+    frame.pose=this.chase.shot(g,frame.pose,aspect)
+    const eye=frame.pose.p
+    this.instrument?.update(g.clock,eye,g.trail,g.cityView)
     s.r.toneMappingExposure=g.exposure
     const x=this.excursion
     let visit:Visit|undefined
     this.nearby=undefined
-    if(this.finale)this.finale.draw()
-    else if(x){const data=x.prepare();if(!x.passage)visit=data}
+    if(this.finale)this.finale.draw(eye)
+    else if(x){const data=x.prepare(true,eye);if(!x.passage)visit=data}
     else if(!g.guided&&this.atlas){
       const id=closestStop(g.cam.p)
       if(id&&available(id)){
@@ -573,20 +647,12 @@ export class Engine {
          visit={id,realm:linked.realm,time:g.clock,step:this.delta,reaction:-1,found:this.ledger.tokens.includes(id)}
       }
     }
-    const frame=g.view
-    // A wide landscape shot needs a little more vertical field of view in portrait.
-    const aspect=size?size[0]/size[1]:window.innerWidth/window.innerHeight
-    if(!g.lens&&aspect<1.25&&(x||this.finale)){
-      const fit=Math.min(2.67,1.25/aspect)
-      const fov=2*Math.atan(Math.tan(frame.pose.fov*Math.PI/360)*fit)*180/Math.PI
-      frame.pose={...frame.pose,fov:clamp(fov,25,107)}
-    }
     if(this.nearby){
       const site=regions[this.nearby],r=site.frame.origin.distanceTo(g.cam.p)
       frame.night+=(site.night-frame.night)*(1-smooth(site.range*.56,site.range,r))
     }
-    s.render(frame,this.cfg,size,visit)
-    this.aim.copy(g.target).sub(g.cam.p).project(s.camera)
+    s.render(frame,this.cfg,size,visit,this.chase)
+    this.aim.copy(g.target).sub(eye).project(s.camera)
   }
   dispose(){
    this.active=false

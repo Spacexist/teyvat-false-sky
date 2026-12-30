@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {V,seedRng,clamp} from '../flight/world'
+import {CollisionCells} from './collision'
 import type {RealmView} from './types'
 
 export const tau=Math.PI*2
@@ -129,6 +130,7 @@ export class Basin {
  }
  readonly lamps:number[]=[]
  readonly blocks:number[][]=[]
+ private readonly ridges=new CollisionCells()
  ground=(p:V)=>0
  constructor(readonly low:boolean){}
  shader(body:string,vertex=vertexCommon){
@@ -142,9 +144,13 @@ export class Basin {
  }
  column(o:V,h:number,r:number,dx=0,dz=0,taper=0){
    this.blocks.push([o.x,o.y,o.z,h,r,dx,dz,taper])
+   const radius=Math.max(r,r*(1-taper))+.47
+   this.ridges.cover(o.x+Math.min(0,dx)-radius,o.y-.55,o.z+Math.min(0,dz)-radius,
+     o.x+Math.max(0,dx)+radius,o.y+h+.5,o.z+Math.max(0,dz)+radius)
  }
  resolve(p:V){
    p.y=Math.max(p.y,this.ground(p)+.81)
+   if(!this.ridges.near(p))return
    for(let i=0;i<this.blocks.length;i++){
      const [x,y,z,h,r,dx,dz,taper]=this.blocks[i]
      if(p.y>y+h+.5||p.y<y-.55)continue

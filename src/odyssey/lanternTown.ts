@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {V,seedRng} from '../flight/world'
+import {CollisionCells} from './collision'
 import {Forms,Lights,Finish as F,basis,type Frame,vec,tau,surface} from './lanternForms'
 
 export const umber=0x602d31,wood=0x793d31,ebony=0x331d2a,lacquer=0xd53f25,gold=0xfcb959,slate=0x374e64,ivory=0xffdc94
@@ -23,6 +24,7 @@ export class Town{
  readonly lights=new Lights()
  readonly rnd=seedRng(46873)
  private blocks:Block[]=[]
+ private readonly buildings=new CollisionCells()
  private crags:Crag[]=[]
  private arches:{z:number;span:number;rise:number;depth:number;x:number}[]=[]
  constructor(public low:boolean,public clock:{value:number}){
@@ -32,6 +34,9 @@ export class Town{
  pick<T>(a:T[]){return a[Math.floor(this.rnd()*a.length)]}
  block(x:number,z:number,y:number,top:number,w:number,d:number,angle=0){
    this.blocks.push({x,z,y,top,dx:w*.5,dz:d*.5,c:Math.cos(angle),s:Math.sin(angle)})
+   const c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle))
+   const a=(w*.5+.49)*c+(d*.5+.49)*s,b=(w*.5+.49)*s+(d*.5+.49)*c
+   this.buildings.cover(x-a,y-.54,z-b,x+a,top+.54,z+b)
  }
  cliff(x:number,z:number,rx:number,rz:number,h:number){
   this.crags.push({x,z,rx,rz,h})
@@ -49,7 +54,7 @@ export class Town{
       if(p.y>r.h*.91||radius2<1e-6)p.y=r.h+1.
       else{p.x=r.x+r.rx*u*scale;p.z=r.z+r.rz*v*scale}
     }
-    for(const b of this.blocks){
+    if(this.buildings.near(p))for(const b of this.blocks){
       if(p.y>b.top+.54||p.y<b.y-.54)continue
       const dx=p.x-b.x,dz=p.z-b.z
       let u=dx*b.c-dz*b.s,v=dx*b.s+dz*b.c

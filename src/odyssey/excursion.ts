@@ -39,6 +39,7 @@ export class Excursion extends Journey{
   }
   get duration(){return this.room.guide.duration}
   get frame(){return this.spec.frame}
+  get flightUp(){return this.frame.up.clone()}
   get title(){return this.entry.name}
   get found(){return this.ledger.tokens.includes(this.id)}
   get reached(){return !this.glide&&this.at>=this.duration-.0001}
@@ -63,10 +64,10 @@ export class Excursion extends Journey{
     if(this.reached&&this.guided&&!this.found)return this.entry.line
     return ''
   }
-  prepare(draw=true):Visit{
+  prepare(draw=true,eye=this.cam.p):Visit{
     const dt=draw?clamp(this.flightTime-this.lastDraw,0,.13):0
     this.lastDraw=this.flightTime
-    this.trial?.draw(this.cam.p,!this.lens)
+    this.trial?.draw(eye,!this.lens)
     this.passage?.draw()
     return {id:this.id,realm:this.room.realm,time:this.flightTime,step:dt,reaction:this.reaction,found:this.found}
   }
@@ -172,6 +173,7 @@ export class Excursion extends Journey{
   pan(dx:number,dy:number){
     if(this.glide&&!this.lens)return
     if(!this.lens)this.softLock=false
+    if(this.cfg.follow&&!this.lens&&!this.passage){super.pan(dx,dy);return}
     if(!this.guided||this.lens){
       const k=.0033*this.cfg.sensitivity
       const axis=this.frame.up
@@ -187,6 +189,7 @@ export class Excursion extends Journey{
     this.sequence=false
     this.trial?.dispose()
     this.stop();this.reaction=-1
+    this.facing=undefined
     this.trial=new Trial(this.room)
     this.stage.fx.add(this.trial.group)
     this.guided=false;this.softLock=true
@@ -267,7 +270,11 @@ export class Excursion extends Journey{
     if(this.lens){this.move(dt,c);return}
     this.clock+=dt
     const moving=Math.abs(c.ahead)+Math.abs(c.strafe)+Math.abs(c.rise)>.001
-    if(moving&&(this.guided||this.glide))this.free()
+    if(moving&&(this.guided||this.glide)){
+      if(this.cfg.follow&&this.glide&&!this.glide.resume&&this.glide.from.p.distanceToSquared(this.glide.to.p)<1e-8)
+        this.cam.q.copy(this.glide.to.q)
+      this.free()
+    }
     const before=this.cam.p.clone()
     const rate=this.cfg.speed*(c.boost?4:c.slow?.32:1)
     if(this.glide){
@@ -316,7 +323,7 @@ export class Excursion extends Journey{
   save(){
     const p=this.lensBack??this.cam
     const snapshot={id:this.id,version:1,cam:p.p.toArray(),q:p.q.toArray(),fov:p.fov,guide:this.guided,at:this.at,
-      clock:this.clock,sequence:this.sequence,yaw:this.yawLook,pitch:this.pitchLook,lookTimer:this.lookTimer,time:this.flightTime,focus:this.focus,reaction:this.reaction,
+      clock:this.clock,sequence:this.sequence,yaw:this.yawLook,pitch:this.pitchLook,lookTimer:this.lookTimer,time:this.flightTime,focus:this.focus,reaction:this.reaction,facing:this.facing?.toArray(),
       trial:this.trial&&!this.trial.done?{step:this.trial.step,elapsed:this.trial.elapsed,active:this.trial.active,assisted:this.trial.assisted,auto:this.trial.auto,softLock:this.softLock}:null}
     const ok=persist(excursionKey,snapshot)
     if(ok)persist(currentKey,'excursion')
@@ -336,6 +343,7 @@ export class Excursion extends Journey{
     this.lastDraw=this.flightTime;this.autosave=this.clock
     this.focus=finite(data.focus,-22,23,0);this.reaction=finite(data.reaction,-1,1e6,-1)
     this.guided=!!data.guide
+    this.restoreFacing(data.facing)
     this.sequence=!data.trial&&data.sequence===true
     if(data.trial){
        const t=data.trial

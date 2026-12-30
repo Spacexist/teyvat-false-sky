@@ -18,7 +18,7 @@ async function modules() {
   try {
     return await Promise.all([
       'flight/world', 'flight/journey', 'odyssey/chart', 'odyssey/archive',
-      'odyssey/excursion', 'odyssey/trial', 'odyssey/finale',
+      'odyssey/excursion', 'odyssey/trial', 'odyssey/finale', 'flight/chase',
     ].map(name => server.ssrLoadModule('/src/' + name + '.ts')))
   } finally {
     await server.close()
@@ -26,7 +26,7 @@ async function modules() {
 }
 const [{V, defaults, altitude}, {stationary, copyPose, safeStorage, savedKey},
   {stops, regions, closestStop}, {Atlas, Ledger, sites, available, ledgerKey, excursionKey, currentKey},
-  {Excursion}, {Trial, PORTALS}, {Finale}] = await modules()
+  {Excursion}, {Trial, PORTALS}, {Finale}, {Chase}] = await modules()
 
 const memory = new Map()
 const gradient = () => ({addColorStop() {}})
@@ -197,6 +197,31 @@ for (const id of stops) describe(id, () => {
     g.act()
     assert.ok(g.reached && g.canAct && !g.shown)
     assert.deepEqual(new Ledger().tokens, [id])
+  })
+
+  test('the third-person camera clears the entire seven-ring route', () => {
+    const g = visit(room)
+    g.launchTrial()
+    const rig = new Chase()
+    const aspect = 16 / 9
+    const dt = 1 / 60
+    const input = {...stationary, ahead: 1}
+    rig.reset(g, aspect)
+    let prev = rig.shot(g, g.view.pose, aspect)
+    let arm = prev.p.clone().sub(g.cam.p)
+    for (let i = 0; i < 60 * 35 && !g.trial.done; i++) {
+      g.tick(dt, input)
+      rig.step(g, input, dt, aspect)
+      const next = rig.shot(g, g.view.pose, aspect)
+      const after = next.p.clone().sub(g.cam.p)
+      assert.ok(rig.opacity > .96, 'lost the traveller at ' + g.clock)
+      assert.ok(arm.distanceTo(after) < .48, 'camera jumped at ' + g.clock)
+      assert.ok(prev.q.angleTo(next.q) < .055)
+      prev = next
+      arm = after
+    }
+    assert.ok(g.trial.done)
+    g.dispose()
   })
 
   for (const hz of [24, 60, 144]) for (const auto of [false, true]) {

@@ -36,6 +36,7 @@ export function createSand(low:boolean):Realm{
  const dial=clockwork(t),bird=rebirth(t)
  return {
     root:t.root,route,mirror:oasis.mirror,
+    ringOffsets:{1:[-6,0,0]}, // enter along the centre of the colonnade
     update(view){
       const {time,eye,lowMotion,reaction}=view
       const clock=t.clock.value=time*(lowMotion?.42:1)

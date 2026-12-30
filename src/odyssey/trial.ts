@@ -127,6 +127,10 @@ export class Trial{
  last=-10
  constructor(room:Habitat){
    const {start,length,portals}=layout(room.guide)
+   for(let i=0;i<portals.length;i++){
+     const shift=room.realm.ringOffsets?.[i+1]
+     if(shift)portals[i].p.add(room.guide.frame.dir(...shift))
+   }
    this.gates=portals;this.spawn=start
    this.velocity=clamp(length/25,7,72)
    const color=new T.Color(sites[room.id].color)

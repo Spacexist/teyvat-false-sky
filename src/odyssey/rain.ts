@@ -7,6 +7,7 @@ import {garden,resolveTerrace} from './rainGarden'
 import {streams} from './rainWater'
 import {blossom} from './rainHeart'
 import {wind} from './rainWind'
+import {CollisionCells} from './collision'
 
 const visit:Beat[]=[
   {at:0,p:[11,16,130],look:[0,12,0],fov:48},
@@ -28,7 +29,14 @@ const visit:Beat[]=[
 /** Push the pilot out of tapered branch segments along the local surface normal. */
 function contact(obstacles:Obstacle[]){
   const axis=new V(),normal=new V()
+  const cells=new CollisionCells(5)
+  for(const {a,b,r0,r1} of obstacles){
+    const r=Math.max(r0,r1)+.39
+    cells.cover(Math.min(a.x,b.x)-r,Math.min(a.y,b.y)-r,Math.min(a.z,b.z)-r,
+      Math.max(a.x,b.x)+r,Math.max(a.y,b.y)+r,Math.max(a.z,b.z)+r)
+  }
   return (p:Point)=>{
+    if(!cells.near(p))return
     for(const {a,b,r0,r1} of obstacles){
       axis.subVectors(b,a)
       normal.subVectors(p,a)
@@ -72,5 +80,6 @@ export function createRain(low:boolean):Realm {
     heart(eye)
     breeze(eye)
   }
-  return {root,update,resolve,route:visit,mirror:water.mirror}
+  // Continue past the branch before banking into the garden.
+  return {root,update,resolve,route:visit,mirror:water.mirror,ringOffsets:{5:[0,-1,-2]}}
 }

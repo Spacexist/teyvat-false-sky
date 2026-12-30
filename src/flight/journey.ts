@@ -1,5 +1,5 @@
 import {Vector2} from 'three'
-import {V,Q,Frame,pose,type Pose,type Settings,viewAt,up,right,north,center,radial,altitude,gateAt,city,tide,gate,isle,R,roof,shell,when,initial,places,markers,clamp,sat,D,ease,smooth,scopeView,look,observatory,lerp} from './world'
+import {V,Q,Frame,pose,type Pose,type Settings,viewAt,up,right,north,orbit,upright,center,radial,altitude,gateAt,city,tide,gate,isle,R,roof,shell,when,initial,places,markers,clamp,sat,D,ease,smooth,scopeView,look,observatory,lerp} from './world'
 import {guideAt} from './route'
 import type {Stage,ViewState} from '../render/stage'
 
@@ -33,6 +33,14 @@ const isTriple=(v:unknown,n:number):v is number[]=>Array.isArray(v)&&v.length===
 export class Journey{
   cfg:Settings
   cam=initial()
+  facing?:V
+  protected restoreFacing(data:unknown){
+    this.facing=undefined
+    if(isTriple(data,3)){
+      const direction=new V().fromArray(data)
+      if(direction.lengthSq()>.001)this.facing=direction.normalize()
+    }
+  }
   story=0
   clock=0
   chapter=0
@@ -91,6 +99,13 @@ export class Journey{
   get replaySkip(){return this.reading>=4&&this.reading<this.replayWait+3}
   get angleReady(){const a=Math.abs(this.targetAngle);return a>=27&&a<=34}
   get message(){return this.clock<this.alertTill?this.text:''}
+  get flightUp(){return radial(this.cam.p).lerp(city.up,1-smooth(95,215,this.cam.p.distanceTo(city.origin))).normalize()}
+  // The character looks along the route while the player looks around it.
+  get course(){
+    const q=this.cam.q.clone()
+    if(this.guided&&!this.navigating)q.multiply(new Q().setFromAxisAngle(right,-this.pitchLook)).multiply(new Q().setFromAxisAngle(up,-this.yawLook))
+    return q
+  }
   get speed(){return this.v.length()}
   get height(){return altitude(this.cam.p)}
   notify(msg:string,d=3){this.text=msg; this.alertTill=this.clock+d}
@@ -119,6 +134,7 @@ export class Journey{
     return this.gate.origin
   }
   private resetControl(){
+    this.facing=undefined
     this.v.setScalar(0);this.yawLook=this.pitchLook=this.lookTimer=0;this.focus=0
     this.link=null;this.inspection=null;this.cityView=false;this.dragging=false
   }
@@ -260,6 +276,7 @@ export class Journey{
     this.notify('跟随金光',1.75)
   }
   free(){
+    if(this.cfg.follow&&!this.lens)this.cam.q.copy(upright(this.cam.q,this.flightUp))
     this.guided=false
     this.link=null;this.yawLook=this.pitchLook=this.focus=0
     this.cityView=false;this.inspection=null
@@ -287,6 +304,8 @@ export class Journey{
     const x=-dx*k,y=-dy*k*(this.cfg.invert?-1:1)
     if(this.guided&&!this.lens){
       this.yawLook+=x;this.pitchLook=clamp(this.pitchLook+y,-1.36,1.36);this.lookTimer=2.8
+    }else if(this.cfg.follow&&!this.lens){
+      this.cam.q.copy(orbit(this.cam.q,this.flightUp,x,y))
     }else{
       const reference=this.nearCity?city.up:radial(this.cam.p)
       this.cam.q.premultiply(new Q().setFromAxisAngle(reference,x)).multiply(new Q().setFromAxisAngle(right,y)).normalize()
@@ -294,7 +313,7 @@ export class Journey{
   }
   zoom(wheel:number){
     if(this.guided&&!this.lens){this.focus=clamp(this.focus+wheel*.024,-22,23)}
-    else this.cam.fov=clamp(this.cam.fov+wheel*.024,24,91)
+    else this.cam.fov=clamp(this.cam.fov+wheel*.024,24,this.lens?107:91)
   }
   photograph(on:boolean){
     if(on&&!this.lens){this.dragging=false;this.lensBack=copyPose(this.cam);this.lens=true;this.v.setScalar(0)}
@@ -478,7 +497,7 @@ export class Journey{
   private motion(dt:number,c:Controls){
     const p=this.cam.p,h=this.height
     const nearTown=city.toLocal(p),away=nearTown.length()
-    const top=away<165?city.up:radial(p)
+    const top=this.cfg.follow&&!this.lens?this.flightUp:away<165?city.up:radial(p)
     const forward=north.clone().applyQuaternion(this.cam.q),side=right.clone().applyQuaternion(this.cam.q)
     const wish=forward.multiplyScalar(c.ahead).addScaledVector(side,c.strafe).addScaledVector(top,c.rise)
     if(wish.lengthSq()>1)wish.normalize()
@@ -493,6 +512,7 @@ export class Journey{
     const range=terrain?p.distanceTo(terrain.frame.origin):Infinity
     if(terrain)max=Math.min(max,5.5+range*.115)
     if(this.lens)max*=.43
+    else if(this.cfg.follow&&!terrain&&p.length()<55)max*=lerp(.59,1,smooth(0,55,p.length()))
     if(c.slow)max*=.22
     if(c.boost)max*=h>roof+510?1.8:5
     max=Math.min(max,h>roof?9200:1480)
@@ -567,7 +587,13 @@ export class Journey{
     this.clock+=dt;this.contactAge+=dt
     if(prev<5.25&&this.clock>=5.25&&this.chapter===0)this.sfx('first')
     if(prev<7.05&&this.clock>=7.05&&this.chapter===0)this.sfx('click')
-    if(movement&&(this.guided||this.link||this.cityView))this.free()
+    if(movement&&(this.guided||this.link||this.cityView)){
+      // Holding forward should not cancel an explicit recenter request.
+      // Set the course now. The chase camera still turns at its own rate.
+      if(this.cfg.follow&&this.link?.after==='free'&&this.link.from.p.distanceToSquared(this.link.to.p)<1e-8)
+        this.cam.q.copy(this.link.to.q)
+      this.free()
+    }
     const p=this.cam.p.clone()
     const following=this.guided&&!this.link
     if(this.link)this.moveLinked(dt)
@@ -601,7 +627,7 @@ export class Journey{
    const data={version:2,story:this.story,clock:this.clock,chapter:this.chapter,cam:p.p.toArray(),quat:p.q.toArray(),fov:p.fov,guide:this.guided&&!this.link,
     choice:this.choice,angle:this.targetAngle,wait:this.wait,open:this.open,night:this.night,arrived:this.arrived,reading:this.reading,
     cartTime:this.cartTime,finalAge:this.finalAge,covered:this.covered,openings:this.openings.map(f=>f.origin.toArray()),traceSealed:this.traceSealed,
-    yaw:this.yawLook,pitch:this.pitchLook,focus:this.focus,lookTimer:this.lookTimer,
+    yaw:this.yawLook,pitch:this.pitchLook,focus:this.focus,lookTimer:this.lookTimer,facing:this.facing?.toArray(),
     replayChoice:this.replayChoice,replayWait:this.replayWait,history:this.history,gatePos,trail:this.trail.slice(-2900).map(v=>v.toArray().map(x=>Math.round(x*10)/10))}
    return persist(savedKey,data)
   }
@@ -616,6 +642,7 @@ export class Journey{
     if(!this.choice&&this.story>when.wait)this.story=when.wait
     if(this.choice)this.story=Math.max(this.story,when.wait)
     this.guided=!!s.guide
+    this.restoreFacing(s.facing)
     this.chapter=clamp(s.chapter|0,0,7)
     this.arrived=!!s.arrived&&!!this.choice
     this.cartTime=this.choice?bound(s.cartTime,when.wait,cartArrival,clamp(this.story,when.wait,cartArrival)):when.wait
